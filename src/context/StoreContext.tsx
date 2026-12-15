@@ -52,6 +52,10 @@ interface StoreContextValue {
   trackVisit: () => void;
   trackProductClick: (productId: string) => void;
   trackAddToCart: (productId: string) => void;
+  // Global GitHub Pages Publish Sync
+  hasUnpublishedChanges: boolean;
+  publishToGitHub: (token: string) => Promise<{ ok: boolean; error?: string }>;
+  exportStoreJson: () => string;
 }
 
 const StoreContext = createContext<StoreContextValue | undefined>(undefined);
@@ -65,6 +69,7 @@ const KEYS = {
   SESSION_VISITED: 'juntos_session_visited_v1',
   CUSTOMERS: 'juntos_customers_v2',
   CURRENT_CUSTOMER: 'juntos_current_customer_v2',
+  DIRTY_FLAG: 'juntos_admin_dirty_v1',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -108,6 +113,53 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [currentCustomer, setCurrentCustomer] = useState<CustomerUser | null>(() =>
     readStorage<CustomerUser | null>(KEYS.CURRENT_CUSTOMER, null)
   );
+
+  const [hasUnpublishedChanges, setHasUnpublishedChanges] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(KEYS.DIRTY_FLAG) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const markDirty = () => {
+    setHasUnpublishedChanges(true);
+    try {
+      localStorage.setItem(KEYS.DIRTY_FLAG, '1');
+    } catch {
+      // Ignore
+    }
+  };
+
+  // Sync latest published catalog from public/store-data.json for all visitors
+  useEffect(() => {
+    const isDirty = (() => {
+      try {
+        return localStorage.getItem(KEYS.DIRTY_FLAG) === '1';
+      } catch {
+        return false;
+      }
+    })();
+    if (isDirty) return;
+
+    fetch(`${import.meta.env.BASE_URL}store-data.json?v=${Date.now()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data) return;
+        if (Array.isArray(data.products) && data.products.length > 0) {
+          setProducts(data.products);
+        }
+        if (Array.isArray(data.categories) && data.categories.length > 0) {
+          setCategories(data.categories);
+        }
+        if (Array.isArray(data.occasions) && data.occasions.length > 0) {
+          setOccasions(data.occasions);
+        }
+      })
+      .catch(() => {
+        // Fallback to local/seed data offline
+      });
+  }, []);
 
   useEffect(() => {
     try {
@@ -252,10 +304,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isActive: payload.isActive ?? true,
     };
     setProducts((prev) => [newProduct, ...prev]);
+    markDirty();
   };
 
   const updateProduct = (id: string, updates: Partial<Product>) => {
     setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, ...updates } : p)));
+    markDirty();
   };
 
   const duplicateProduct = (id: string) => {
@@ -269,16 +323,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       reviewCount: 0,
     };
     setProducts((prev) => [copy, ...prev]);
+    markDirty();
   };
 
   const toggleProductActive = (id: string) => {
     setProducts((prev) =>
       prev.map((p) => (p.id === id ? { ...p, isActive: p.isActive === false } : p))
     );
+    markDirty();
   };
 
   const deleteProduct = (id: string) => {
     setProducts((prev) => prev.filter((p) => p.id !== id));
+    markDirty();
   };
 
   const createOrder = (payload: Omit<Order, 'id' | 'orderCode' | 'createdAt' | 'status'>) => {
@@ -313,22 +370,114 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const addCategory = (cat: Omit<CategoryConfig, 'isActive'>) => {
     setCategories((prev) => [...prev, { ...cat, isActive: true }]);
+    markDirty();
   };
 
   const toggleCategoryActive = (slug: string) => {
     setCategories((prev) =>
       prev.map((c) => (c.slug === slug ? { ...c, isActive: !c.isActive } : c))
     );
+    markDirty();
   };
 
   const addOccasion = (occ: Omit<OccasionConfig, 'isActive'>) => {
     setOccasions((prev) => [...prev, { ...occ, isActive: true }]);
+    markDirty();
   };
 
   const toggleOccasionActive = (slug: string) => {
     setOccasions((prev) =>
       prev.map((o) => (o.slug === slug ? { ...o, isActive: !o.isActive } : o))
     );
+    markDirty();
+  };
+
+  const exportStoreJson = () => {
+    return JSON.stringify(
+      {
+        updatedAt: new Date().toISOString(),
+        products,
+        categories,
+        occasions,
+      },
+      null,
+      2
+    );
+  };
+
+  const publishToGitHub = async (token: string): Promise<{ ok: boolean; error?: string }> => {
+    const cleanToken = token.trim();
+    if (!cleanToken) {
+      return { ok: false, error: 'Ingresa tu Personal Access Token de GitHub.' };
+    }
+
+    const apiUrl =
+      'https://api.github.com/repos/jeydixonfotografia-pixel/Juntos/contents/public/store-data.json';
+
+    try {
+      // 1. Get current file SHA
+      const getRes = await fetch(apiUrl, {
+        headers: {
+          Authorization: `Bearer ${cleanToken}`,
+          Accept: 'application/vnd.github+json',
+        },
+      });
+
+      let sha: string | undefined;
+      if (getRes.ok) {
+        const meta = await getRes.json();
+        sha = meta.sha;
+      } else if (getRes.status !== 404) {
+        const errData = await getRes.json().catch(() => ({}));
+        return {
+          ok: false,
+          error: errData.message || `Error ${getRes.status} al conectar con GitHub.`,
+        };
+      }
+
+      // 2. Encode JSON content as UTF-8 Base64
+      const jsonStr = exportStoreJson();
+      const utf8Bytes = new TextEncoder().encode(jsonStr);
+      let binary = '';
+      for (let i = 0; i < utf8Bytes.length; i++) {
+        binary += String.fromCharCode(utf8Bytes[i]);
+      }
+      const contentBase64 = btoa(binary);
+
+      // 3. Commit updated store-data.json to main
+      const putRes = await fetch(apiUrl, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${cleanToken}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: 'Publish catalog updates from Juntos Admin Dashboard',
+          content: contentBase64,
+          branch: 'main',
+          ...(sha ? { sha } : {}),
+        }),
+      });
+
+      if (!putRes.ok) {
+        const errData = await putRes.json().catch(() => ({}));
+        return {
+          ok: false,
+          error: errData.message || `No se pudo publicar (HTTP ${putRes.status}).`,
+        };
+      }
+
+      setHasUnpublishedChanges(false);
+      try {
+        localStorage.removeItem(KEYS.DIRTY_FLAG);
+      } catch {
+        // Ignore
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Error de red al conectar con GitHub.' };
+    }
   };
 
   const trackVisit = () => {
@@ -400,6 +549,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         trackVisit,
         trackProductClick,
         trackAddToCart,
+        hasUnpublishedChanges,
+        publishToGitHub,
+        exportStoreJson,
       }}
     >
       {children}
