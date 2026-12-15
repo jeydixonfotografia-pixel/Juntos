@@ -68,9 +68,9 @@ export const Navbar: React.FC = () => {
   const logoSrc = `${import.meta.env.BASE_URL}images/logo-juntos.png`;
 
   return (
-    <header className="sticky top-0 z-40 w-full">
-      {/* Main Liquid Glass Header (z-20 so dropdowns render above sub-bar) */}
-      <div className="liquid-glass-purple relative z-20 text-white border-b border-white/25">
+    <header className="sticky top-0 z-50 w-full">
+      {/* Main Liquid Glass Header (single backdrop-filter layer so Chromium composes blur reliably) */}
+      <div className="liquid-glass-purple relative z-30 text-white border-b border-white/15">
         {/* Top Row: Logo (Left) | Elongated Search Bar (Center) | Actions (Right) */}
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
           {/* Left: Mobile Menu + Custom Brand Logo */}
@@ -294,61 +294,68 @@ export const Navbar: React.FC = () => {
       </div>
 
       {/* Mobile Compact Search Strip */}
-      <div className="lg:hidden relative z-10 bg-[#8A65B3]/95 backdrop-blur-xl px-3 pb-2.5 pt-1 border-b border-white/15">
+      <div className="lg:hidden relative z-20 bg-[#7E579B] px-3 pb-2.5 pt-1 border-b border-white/15">
         <button
           type="button"
           onClick={openSearch}
-          className="w-full flex items-center gap-2.5 px-4 py-2 rounded-full bg-white/95 text-[#5E546B] text-xs font-medium shadow-sm text-left"
+          className="w-full flex items-center gap-2.5 px-4 py-2 rounded-full bg-white text-[#5E546B] text-xs font-medium shadow-sm text-left"
         >
           <Search className="w-4 h-4 text-[#6B4791] shrink-0" />
           <span className="truncate">Busca boxes, desayunos, flores, personalizados...</span>
         </button>
       </div>
 
-      {/* Frosted Sub-bar (z-10 below main header dropdowns) */}
-      <div className="relative z-10 bg-[#EFE8F8]/80 backdrop-blur-2xl text-[#6B4791] text-[10px] sm:text-xs py-1.5 px-3 sm:px-4 text-center font-semibold border-b border-[#D6C5EC] flex items-center justify-center gap-1.5 sm:gap-2">
+      {/* Sub-bar (solid lavender so it never interferes with header backdrop-filter) */}
+      <div className="relative z-10 bg-[#EFE8F8] text-[#6B4791] text-[10px] sm:text-xs py-1.5 px-3 sm:px-4 text-center font-semibold border-b border-[#D6C5EC] flex items-center justify-center gap-1.5 sm:gap-2">
         <MapPin className="w-3.5 h-3.5 shrink-0" />
         <span>
           Envíos programados hoy mismo en Lima • Incluye tarjeta de dedicatoria personalizada gratis 💌
         </span>
       </div>
 
-      {/* Mobile Navigation Drawer */}
+      {/* Mobile Navigation Drawer with Dark Blurred Backdrop Overlay (z-50) */}
       {mobileMenuOpen && (
-        <div className="lg:hidden liquid-glass px-4 py-4 space-y-1.5">
-          {navItems.map((item) => (
-            <Link
-              key={item.label}
-              to={item.to}
-              onClick={() => setMobileMenuOpen(false)}
-              className={`block px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
-                isNavItemActive(item.to)
-                  ? 'bg-[#EFE8F8] text-[#6B4791]'
-                  : 'text-[#241B30] hover:bg-white/70'
-              }`}
-            >
-              {item.label}
-            </Link>
-          ))}
-          <div className="pt-2 border-t border-[#D6C5EC] flex items-center gap-2">
-            <Link
-              to="/mi-cuenta"
-              onClick={() => setMobileMenuOpen(false)}
-              className="flex-1 text-center py-2.5 rounded-xl text-xs font-semibold bg-white/80 text-[#241B30]"
-            >
-              Mi Cuenta
-            </Link>
-            <a
-              href={buildWhatsAppUrl('Hola Juntos 💌, quiero consultar por un regalo personalizado.')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-semibold bg-[#8A65B3] text-white"
-            >
-              <MessageCircle className="w-4 h-4" />
-              WhatsApp
-            </a>
+        <>
+          <div
+            className="lg:hidden fixed inset-0 z-40 bg-black/50 backdrop-blur-md"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
+          />
+          <div className="lg:hidden mobile-menu-glass fixed inset-x-0 top-[104px] z-50 mx-3 rounded-2xl border border-white/20 px-4 py-4 space-y-1.5 shadow-2xl text-white">
+            {navItems.map((item) => (
+              <Link
+                key={item.label}
+                to={item.to}
+                onClick={() => setMobileMenuOpen(false)}
+                className={`block px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                  isNavItemActive(item.to)
+                    ? 'bg-white text-[#6B4791] shadow-sm'
+                    : 'text-white/95 hover:bg-white/15'
+                }`}
+              >
+                {item.label}
+              </Link>
+            ))}
+            <div className="pt-3 mt-2 border-t border-white/20 flex items-center gap-2">
+              <Link
+                to="/mi-cuenta"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex-1 text-center py-2.5 rounded-xl text-xs font-bold bg-white text-[#6B4791]"
+              >
+                Mi Cuenta
+              </Link>
+              <a
+                href={buildWhatsAppUrl('Hola Juntos 💌, quiero consultar por un regalo personalizado.')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold bg-[#6B4791] border border-white/25 text-white"
+              >
+                <MessageCircle className="w-4 h-4" />
+                WhatsApp
+              </a>
+            </div>
           </div>
-        </div>
+        </>
       )}
     </header>
   );
