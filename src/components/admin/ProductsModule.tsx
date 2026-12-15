@@ -495,8 +495,8 @@ export const ProductsModule: React.FC = () => {
                   </label>
                   <input
                     type="number"
-                    min="1"
-                    step="0.5"
+                    min="0.01"
+                    step="any"
                     required
                     value={price}
                     onChange={(e) => setPrice(e.target.value)}
@@ -511,7 +511,7 @@ export const ProductsModule: React.FC = () => {
                   <input
                     type="number"
                     min="0"
-                    step="0.5"
+                    step="any"
                     value={originalPrice}
                     onChange={(e) => setOriginalPrice(e.target.value)}
                     placeholder="Para mostrar descuento"
