@@ -13,7 +13,7 @@ export const Footer: React.FC = () => {
             <Link to="/" className="inline-flex items-center">
               <div className="h-12 px-3 py-1.5 rounded-2xl bg-gradient-to-br from-[#8A65B3] to-[#6B4791] shadow-sm flex items-center justify-center">
                 <img
-                  src="/images/logo-juntos.png"
+                  src={`${import.meta.env.BASE_URL}images/logo-juntos.png`}
                   alt="Juntos Logo"
                   className="h-10 w-auto object-contain"
                 />

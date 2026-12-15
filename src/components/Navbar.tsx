@@ -65,21 +65,23 @@ export const Navbar: React.FC = () => {
     openSearch();
   };
 
+  const logoSrc = `${import.meta.env.BASE_URL}images/logo-juntos.png`;
+
   return (
     <header className="sticky top-0 z-40 w-full">
       {/* Main Liquid Glass Header (z-20 so dropdowns render above sub-bar) */}
-      <div className="liquid-glass-purple relative z-20 text-white border-b border-white/20">
+      <div className="liquid-glass-purple relative z-20 text-white border-b border-white/25">
         {/* Top Row: Logo (Left) | Elongated Search Bar (Center) | Actions (Right) */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
           {/* Left: Mobile Menu + Custom Brand Logo */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
-              className="lg:hidden p-2 -ml-2 rounded-full text-white hover:bg-white/15 transition-colors"
+              className="lg:hidden p-2 -ml-1 rounded-full text-white hover:bg-white/15 transition-colors"
               aria-label={mobileMenuOpen ? 'Cerrar menú' : 'Abrir menú'}
             >
-              {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              {mobileMenuOpen ? <X className="w-5 h-5 sm:w-6 sm:h-6" /> : <Menu className="w-5 h-5 sm:w-6 sm:h-6" />}
             </button>
 
             <Link
@@ -88,9 +90,9 @@ export const Navbar: React.FC = () => {
               onClick={() => setMobileMenuOpen(false)}
             >
               <img
-                src="/images/logo-juntos.png"
+                src={logoSrc}
                 alt="Juntos — Detalles con amor"
-                className="h-11 sm:h-13 w-auto object-contain drop-shadow-[0_2px_10px_rgba(36,27,48,0.28)] transition-transform duration-300 group-hover:scale-105"
+                className="h-10 sm:h-13 w-auto object-contain drop-shadow-[0_2px_10px_rgba(36,27,48,0.28)] transition-transform duration-300 group-hover:scale-105"
               />
             </Link>
           </div>
@@ -291,8 +293,20 @@ export const Navbar: React.FC = () => {
         </nav>
       </div>
 
+      {/* Mobile Compact Search Strip */}
+      <div className="lg:hidden relative z-10 bg-[#8A65B3]/95 backdrop-blur-xl px-3 pb-2.5 pt-1 border-b border-white/15">
+        <button
+          type="button"
+          onClick={openSearch}
+          className="w-full flex items-center gap-2.5 px-4 py-2 rounded-full bg-white/95 text-[#5E546B] text-xs font-medium shadow-sm text-left"
+        >
+          <Search className="w-4 h-4 text-[#6B4791] shrink-0" />
+          <span className="truncate">Busca boxes, desayunos, flores, personalizados...</span>
+        </button>
+      </div>
+
       {/* Frosted Sub-bar (z-10 below main header dropdowns) */}
-      <div className="relative z-10 bg-[#EFE8F8]/85 backdrop-blur-md text-[#6B4791] text-[11px] sm:text-xs py-1.5 px-4 text-center font-semibold border-b border-[#D6C5EC]/80 flex items-center justify-center gap-2">
+      <div className="relative z-10 bg-[#EFE8F8]/95 backdrop-blur-xl text-[#6B4791] text-[10px] sm:text-xs py-1.5 px-3 sm:px-4 text-center font-semibold border-b border-[#D6C5EC] flex items-center justify-center gap-1.5 sm:gap-2">
         <MapPin className="w-3.5 h-3.5 shrink-0" />
         <span>
           Envíos programados hoy mismo en Lima • Incluye tarjeta de dedicatoria personalizada gratis 💌
