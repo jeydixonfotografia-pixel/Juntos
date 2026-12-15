@@ -54,6 +54,8 @@ interface StoreContextValue {
   trackAddToCart: (productId: string) => void;
   // Global GitHub Pages Publish Sync
   hasUnpublishedChanges: boolean;
+  isAutoPublishing: boolean;
+  lastPublishError: string | null;
   publishToGitHub: (token: string) => Promise<{ ok: boolean; error?: string }>;
   exportStoreJson: () => string;
 }
@@ -70,6 +72,7 @@ const KEYS = {
   CUSTOMERS: 'juntos_customers_v2',
   CURRENT_CUSTOMER: 'juntos_current_customer_v2',
   DIRTY_FLAG: 'juntos_admin_dirty_v1',
+  GH_TOKEN: 'juntos_gh_publish_token_v1',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -121,11 +124,109 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return false;
     }
   });
+  const [isAutoPublishing, setIsAutoPublishing] = useState(false);
+  const [lastPublishError, setLastPublishError] = useState<string | null>(null);
 
-  const markDirty = () => {
+  const pushSnapshotToGitHub = async (
+    token: string,
+    snapshot: { products: Product[]; categories: CategoryConfig[]; occasions: OccasionConfig[] }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const cleanToken = token.trim();
+    if (!cleanToken) {
+      return { ok: false, error: 'Ingresa tu Personal Access Token de GitHub.' };
+    }
+
+    const apiUrl =
+      'https://api.github.com/repos/jeydixonfotografia-pixel/Juntos/contents/public/store-data.json';
+
+    try {
+      const getRes = await fetch(apiUrl, {
+        headers: {
+          Authorization: `Bearer ${cleanToken}`,
+          Accept: 'application/vnd.github+json',
+        },
+      });
+
+      let sha: string | undefined;
+      if (getRes.ok) {
+        const meta = await getRes.json();
+        sha = meta.sha;
+      } else if (getRes.status !== 404) {
+        const errData = await getRes.json().catch(() => ({}));
+        return {
+          ok: false,
+          error: errData.message || `Error ${getRes.status} al conectar con GitHub.`,
+        };
+      }
+
+      const jsonStr = JSON.stringify(
+        {
+          updatedAt: new Date().toISOString(),
+          ...snapshot,
+        },
+        null,
+        2
+      );
+      const utf8Bytes = new TextEncoder().encode(jsonStr);
+      let binary = '';
+      for (let i = 0; i < utf8Bytes.length; i++) {
+        binary += String.fromCharCode(utf8Bytes[i]);
+      }
+      const contentBase64 = btoa(binary);
+
+      const putRes = await fetch(apiUrl, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${cleanToken}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: 'Auto-publish catalog updates from Juntos Admin Dashboard',
+          content: contentBase64,
+          branch: 'main',
+          ...(sha ? { sha } : {}),
+        }),
+      });
+
+      if (!putRes.ok) {
+        const errData = await putRes.json().catch(() => ({}));
+        return {
+          ok: false,
+          error: errData.message || `No se pudo publicar (HTTP ${putRes.status}).`,
+        };
+      }
+
+      setHasUnpublishedChanges(false);
+      setLastPublishError(null);
+      try {
+        localStorage.removeItem(KEYS.DIRTY_FLAG);
+      } catch {
+        // Ignore
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Error de red al conectar con GitHub.' };
+    }
+  };
+
+  const markDirtyAndAutoPublish = (
+    nextSnapshot: { products: Product[]; categories: CategoryConfig[]; occasions: OccasionConfig[] }
+  ) => {
     setHasUnpublishedChanges(true);
     try {
       localStorage.setItem(KEYS.DIRTY_FLAG, '1');
+      const savedToken = localStorage.getItem(KEYS.GH_TOKEN);
+      if (savedToken && savedToken.trim()) {
+        setIsAutoPublishing(true);
+        setLastPublishError(null);
+        void pushSnapshotToGitHub(savedToken, nextSnapshot).then((res) => {
+          setIsAutoPublishing(false);
+          if (!res.ok) {
+            setLastPublishError(res.error || 'Error al auto-publicar');
+          }
+        });
+      }
     } catch {
       // Ignore
     }
@@ -340,13 +441,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       reviewCount: 0,
       isActive: payload.isActive ?? true,
     };
-    setProducts((prev) => [newProduct, ...prev]);
-    markDirty();
+    const next = [newProduct, ...products];
+    setProducts(next);
+    markDirtyAndAutoPublish({ products: next, categories, occasions });
   };
 
   const updateProduct = (id: string, updates: Partial<Product>) => {
-    setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, ...updates } : p)));
-    markDirty();
+    const next = products.map((p) => (p.id === id ? { ...p, ...updates } : p));
+    setProducts(next);
+    markDirtyAndAutoPublish({ products: next, categories, occasions });
   };
 
   const duplicateProduct = (id: string) => {
@@ -359,20 +462,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       name: `${found.name} (Copia)`,
       reviewCount: 0,
     };
-    setProducts((prev) => [copy, ...prev]);
-    markDirty();
+    const next = [copy, ...products];
+    setProducts(next);
+    markDirtyAndAutoPublish({ products: next, categories, occasions });
   };
 
   const toggleProductActive = (id: string) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, isActive: p.isActive === false } : p))
-    );
-    markDirty();
+    const next = products.map((p) => (p.id === id ? { ...p, isActive: p.isActive === false } : p));
+    setProducts(next);
+    markDirtyAndAutoPublish({ products: next, categories, occasions });
   };
 
   const deleteProduct = (id: string) => {
-    setProducts((prev) => prev.filter((p) => p.id !== id));
-    markDirty();
+    const next = products.filter((p) => p.id !== id);
+    setProducts(next);
+    markDirtyAndAutoPublish({ products: next, categories, occasions });
   };
 
   const createOrder = (payload: Omit<Order, 'id' | 'orderCode' | 'createdAt' | 'status'>) => {
@@ -406,27 +510,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const addCategory = (cat: Omit<CategoryConfig, 'isActive'>) => {
-    setCategories((prev) => [...prev, { ...cat, isActive: true }]);
-    markDirty();
+    const next = [...categories, { ...cat, isActive: true }];
+    setCategories(next);
+    markDirtyAndAutoPublish({ products, categories: next, occasions });
   };
 
   const toggleCategoryActive = (slug: string) => {
-    setCategories((prev) =>
-      prev.map((c) => (c.slug === slug ? { ...c, isActive: !c.isActive } : c))
-    );
-    markDirty();
+    const next = categories.map((c) => (c.slug === slug ? { ...c, isActive: !c.isActive } : c));
+    setCategories(next);
+    markDirtyAndAutoPublish({ products, categories: next, occasions });
   };
 
   const addOccasion = (occ: Omit<OccasionConfig, 'isActive'>) => {
-    setOccasions((prev) => [...prev, { ...occ, isActive: true }]);
-    markDirty();
+    const next = [...occasions, { ...occ, isActive: true }];
+    setOccasions(next);
+    markDirtyAndAutoPublish({ products, categories, occasions: next });
   };
 
   const toggleOccasionActive = (slug: string) => {
-    setOccasions((prev) =>
-      prev.map((o) => (o.slug === slug ? { ...o, isActive: !o.isActive } : o))
-    );
-    markDirty();
+    const next = occasions.map((o) => (o.slug === slug ? { ...o, isActive: !o.isActive } : o));
+    setOccasions(next);
+    markDirtyAndAutoPublish({ products, categories, occasions: next });
   };
 
   const exportStoreJson = () => {
@@ -443,78 +547,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const publishToGitHub = async (token: string): Promise<{ ok: boolean; error?: string }> => {
-    const cleanToken = token.trim();
-    if (!cleanToken) {
-      return { ok: false, error: 'Ingresa tu Personal Access Token de GitHub.' };
-    }
-
-    const apiUrl =
-      'https://api.github.com/repos/jeydixonfotografia-pixel/Juntos/contents/public/store-data.json';
-
-    try {
-      // 1. Get current file SHA
-      const getRes = await fetch(apiUrl, {
-        headers: {
-          Authorization: `Bearer ${cleanToken}`,
-          Accept: 'application/vnd.github+json',
-        },
-      });
-
-      let sha: string | undefined;
-      if (getRes.ok) {
-        const meta = await getRes.json();
-        sha = meta.sha;
-      } else if (getRes.status !== 404) {
-        const errData = await getRes.json().catch(() => ({}));
-        return {
-          ok: false,
-          error: errData.message || `Error ${getRes.status} al conectar con GitHub.`,
-        };
-      }
-
-      // 2. Encode JSON content as UTF-8 Base64
-      const jsonStr = exportStoreJson();
-      const utf8Bytes = new TextEncoder().encode(jsonStr);
-      let binary = '';
-      for (let i = 0; i < utf8Bytes.length; i++) {
-        binary += String.fromCharCode(utf8Bytes[i]);
-      }
-      const contentBase64 = btoa(binary);
-
-      // 3. Commit updated store-data.json to main
-      const putRes = await fetch(apiUrl, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${cleanToken}`,
-          Accept: 'application/vnd.github+json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          message: 'Publish catalog updates from Juntos Admin Dashboard',
-          content: contentBase64,
-          branch: 'main',
-          ...(sha ? { sha } : {}),
-        }),
-      });
-
-      if (!putRes.ok) {
-        const errData = await putRes.json().catch(() => ({}));
-        return {
-          ok: false,
-          error: errData.message || `No se pudo publicar (HTTP ${putRes.status}).`,
-        };
-      }
-
-      setHasUnpublishedChanges(false);
-      try {
-        localStorage.removeItem(KEYS.DIRTY_FLAG);
-      } catch {
-        // Ignore
-      }
-      return { ok: true };
-    } catch {
-      return { ok: false, error: 'Error de red al conectar con GitHub.' };
-    }
+    return pushSnapshotToGitHub(token, { products, categories, occasions });
   };
 
   const trackVisit = () => {
@@ -587,6 +620,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         trackProductClick,
         trackAddToCart,
         hasUnpublishedChanges,
+        isAutoPublishing,
+        lastPublishError,
         publishToGitHub,
         exportStoreJson,
       }}

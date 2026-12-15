@@ -26,7 +26,13 @@ const AUTH_KEY = 'juntos_admin_session_v1';
 const GH_TOKEN_KEY = 'juntos_gh_publish_token_v1';
 
 export const AdminPage: React.FC = () => {
-  const { hasUnpublishedChanges, publishToGitHub, exportStoreJson } = useStore();
+  const {
+    hasUnpublishedChanges,
+    isAutoPublishing,
+    lastPublishError,
+    publishToGitHub,
+    exportStoreJson,
+  } = useStore();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     try {
       return localStorage.getItem(AUTH_KEY) === 'active';
@@ -182,14 +188,20 @@ export const AdminPage: React.FC = () => {
             setSidebarOpen(false);
           }}
           className={`w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors ${
-            hasUnpublishedChanges
-              ? 'bg-[#8A65B3] hover:bg-[#6B4791] text-white shadow-sm'
-              : 'bg-[#EFE8F8] hover:bg-[#D6C5EC] text-[#6B4791]'
+            isAutoPublishing
+              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+              : hasUnpublishedChanges
+                ? 'bg-[#8A65B3] hover:bg-[#6B4791] text-white shadow-sm'
+                : 'bg-[#EFE8F8] hover:bg-[#D6C5EC] text-[#6B4791]'
           }`}
         >
           <Globe className="w-3.5 h-3.5" />
           <span>
-            {hasUnpublishedChanges ? 'Publicar Cambios en Vivo' : 'Web Pública Sincronizada'}
+            {isAutoPublishing
+              ? 'Auto-publicando...'
+              : hasUnpublishedChanges
+                ? 'Conectar Auto-Publicación'
+                : 'Auto-Publicación Activa'}
           </span>
         </button>
 
@@ -249,11 +261,23 @@ export const AdminPage: React.FC = () => {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {hasUnpublishedChanges && (
+          {isAutoPublishing && (
+            <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-xs sm:text-sm text-amber-900 font-semibold">
+              Sincronizando tus cambios automáticamente con GitHub...
+            </div>
+          )}
+
+          {lastPublishError && (
+            <div className="mb-6 bg-rose-50 border border-rose-200 rounded-2xl px-4 py-3 text-xs sm:text-sm text-rose-800 font-semibold">
+              No se pudo auto-publicar: {lastPublishError}
+            </div>
+          )}
+
+          {hasUnpublishedChanges && !isAutoPublishing && (
             <div className="mb-6 bg-[#EFE8F8] border border-[#D6C5EC] rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-xs sm:text-sm text-[#241B30]">
-                <strong>Tienes cambios sin publicar:</strong> Los usuarios en otros dispositivos aún
-                no ven tus últimos productos o precios hasta que publiques en la web.
+                <strong>Auto-publicación pendiente:</strong> Conecta tu Token de GitHub una sola
+                vez para que cada cambio que guardes se publique automáticamente para todos.
               </p>
               <button
                 type="button"
@@ -264,7 +288,7 @@ export const AdminPage: React.FC = () => {
                 className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#8A65B3] hover:bg-[#6B4791] text-white text-xs font-bold transition-colors"
               >
                 <Globe className="w-3.5 h-3.5" />
-                Publicar en Web Pública
+                Conectar Ahora
               </button>
             </div>
           )}
