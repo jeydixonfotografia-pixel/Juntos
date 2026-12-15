@@ -306,7 +306,7 @@ export const Navbar: React.FC = () => {
       </div>
 
       {/* Frosted Sub-bar (z-10 below main header dropdowns) */}
-      <div className="relative z-10 bg-[#EFE8F8]/95 backdrop-blur-xl text-[#6B4791] text-[10px] sm:text-xs py-1.5 px-3 sm:px-4 text-center font-semibold border-b border-[#D6C5EC] flex items-center justify-center gap-1.5 sm:gap-2">
+      <div className="relative z-10 bg-[#EFE8F8]/80 backdrop-blur-2xl text-[#6B4791] text-[10px] sm:text-xs py-1.5 px-3 sm:px-4 text-center font-semibold border-b border-[#D6C5EC] flex items-center justify-center gap-1.5 sm:gap-2">
         <MapPin className="w-3.5 h-3.5 shrink-0" />
         <span>
           Envíos programados hoy mismo en Lima • Incluye tarjeta de dedicatoria personalizada gratis 💌

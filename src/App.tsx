@@ -55,23 +55,16 @@ const AppLayout: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F6FA] text-[#241B30] relative overflow-x-clip">
+    <div className="min-h-screen flex flex-col bg-[#F7F6FA] text-[#241B30] relative">
       {/* Ambient Lavender Orbs so Liquid Glass surfaces refract soft color */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed -top-24 -left-24 w-96 h-96 rounded-full bg-[#D6C5EC]/45 blur-3xl -z-10"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed top-1/3 -right-28 w-[28rem] h-[28rem] rounded-full bg-[#B59AD6]/30 blur-3xl -z-10"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed bottom-0 left-1/4 w-96 h-96 rounded-full bg-[#D6C5EC]/35 blur-3xl -z-10"
-      />
+      <div className="pointer-events-none fixed inset-0 overflow-hidden -z-10" aria-hidden="true">
+        <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-[#D6C5EC]/45 blur-3xl" />
+        <div className="absolute top-1/3 -right-28 w-[28rem] h-[28rem] rounded-full bg-[#B59AD6]/30 blur-3xl" />
+        <div className="absolute bottom-0 left-1/4 w-96 h-96 rounded-full bg-[#D6C5EC]/35 blur-3xl" />
+      </div>
 
       <Navbar />
-      <main className="flex-1">
+      <main className="flex-1 overflow-x-clip">
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/catalogo" element={<CatalogPage />} />
