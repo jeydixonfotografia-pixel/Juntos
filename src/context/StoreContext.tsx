@@ -189,6 +189,43 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [products]);
 
+  // Real-time sync across open tabs in the same browser
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === KEYS.PRODUCTS && e.newValue) {
+        try {
+          setProducts(JSON.parse(e.newValue) as Product[]);
+        } catch {
+          // Ignore
+        }
+      }
+      if (e.key === KEYS.ORDERS && e.newValue) {
+        try {
+          setOrders(JSON.parse(e.newValue) as Order[]);
+        } catch {
+          // Ignore
+        }
+      }
+      if (e.key === KEYS.CATEGORIES && e.newValue) {
+        try {
+          setCategories(JSON.parse(e.newValue) as CategoryConfig[]);
+        } catch {
+          // Ignore
+        }
+      }
+      if (e.key === KEYS.OCCASIONS && e.newValue) {
+        try {
+          setOccasions(JSON.parse(e.newValue) as OccasionConfig[]);
+        } catch {
+          // Ignore
+        }
+      }
+    };
+
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem(KEYS.ORDERS, JSON.stringify(orders));
