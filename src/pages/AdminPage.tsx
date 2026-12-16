@@ -23,7 +23,7 @@ type AdminTab = 'analytics' | 'products' | 'orders' | 'categories';
 const AUTH_KEY = 'juntos_admin_session_v1';
 
 export const AdminPage: React.FC = () => {
-  const { isSupabaseReady } = useStore();
+  const { isSupabaseReady, syncError } = useStore();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     try {
       return localStorage.getItem(AUTH_KEY) === 'active';
@@ -68,18 +68,15 @@ export const AdminPage: React.FC = () => {
       {/* Brand */}
       <div className="flex items-center justify-between pb-5 border-b border-[#E8E2F3]">
         <div className="flex items-center gap-2.5">
-          <svg
-            viewBox="0 0 36 24"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="w-7 h-5 text-[#8A65B3]"
-            aria-hidden="true"
-          >
-            <circle cx="13" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.9" />
-            <circle cx="23" cy="12" r="8.5" stroke="#B59AD6" strokeWidth="1.9" />
-          </svg>
+          <div className="h-10 px-2 py-1 rounded-xl bg-gradient-to-br from-[#8A65B3] to-[#6B4791] flex items-center justify-center shadow-xs">
+            <img
+              src={`${import.meta.env.BASE_URL}images/logo-juntos.png`}
+              alt="Juntos Logo"
+              className="h-8 w-auto object-contain"
+            />
+          </div>
           <div>
-            <span className="font-editorial text-2xl font-semibold text-[#241B30] leading-none block">
+            <span className="font-editorial text-xl font-semibold text-[#241B30] leading-none block">
               Juntos
             </span>
             <span className="text-[10px] font-bold uppercase tracking-widest text-[#8A65B3]">
@@ -192,6 +189,11 @@ export const AdminPage: React.FC = () => {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          {syncError && (
+            <div className="mb-5 bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-2xl text-xs sm:text-sm font-semibold">
+              Aviso de sincronización Supabase: {syncError}
+            </div>
+          )}
           {activeTab === 'analytics' && <AnalyticsModule />}
           {activeTab === 'products' && <ProductsModule />}
           {activeTab === 'orders' && <OrdersModule />}

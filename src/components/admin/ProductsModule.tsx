@@ -68,6 +68,8 @@ export const ProductsModule: React.FC = () => {
   const [query, setQuery] = useState('');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Form states
   const [name, setName] = useState('');
@@ -81,11 +83,17 @@ export const ProductsModule: React.FC = () => {
   const [description, setDescription] = useState('');
   const [includesText, setIncludesText] = useState('');
   const [isCustomizable, setIsCustomizable] = useState(true);
+  const [isBestseller, setIsBestseller] = useState(false);
   const [images, setImages] = useState<string[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const [formError, setFormError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 3000);
+  };
 
   const openCreateModal = () => {
     setEditingProduct(null);
@@ -102,6 +110,7 @@ export const ProductsModule: React.FC = () => {
       'Caja boutique con lazo de satén\nTarjeta de dedicatoria personalizada gratis'
     );
     setIsCustomizable(true);
+    setIsBestseller(false);
     setImages([]);
     setFormError('');
     setIsModalOpen(true);
@@ -120,6 +129,7 @@ export const ProductsModule: React.FC = () => {
     setDescription(p.description);
     setIncludesText(p.includes.join('\n'));
     setIsCustomizable(p.isCustomizable);
+    setIsBestseller(Boolean(p.isBestseller));
     setImages(p.images);
     setFormError('');
     setIsModalOpen(true);
@@ -128,9 +138,17 @@ export const ProductsModule: React.FC = () => {
   const handleFilesSelected = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const validFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
-    if (validFiles.length === 0) return;
-    const compressed = await Promise.all(validFiles.map(compressImageFile));
-    setImages((prev) => [...prev, ...compressed]);
+    if (validFiles.length === 0) {
+      setFormError('Selecciona archivos de imagen válidos (JPG, PNG o WEBP).');
+      return;
+    }
+    try {
+      setFormError('');
+      const compressed = await Promise.all(validFiles.map(compressImageFile));
+      setImages((prev) => [...prev, ...compressed]);
+    } catch {
+      setFormError('No se pudo procesar una de las imágenes. Intenta con formato JPG o PNG.');
+    }
   };
 
   const handleDrop = async (e: React.DragEvent) => {
@@ -196,11 +214,13 @@ export const ProductsModule: React.FC = () => {
         description: description.trim(),
         includes: includesArr,
         isCustomizable,
+        isBestseller,
         images,
       });
+      showToast('Producto actualizado y sincronizado en vivo.');
     } else {
       addProduct({
-        slug: `${slugBase}-${Date.now().toString().slice(-3)}`,
+        slug: `${slugBase || 'regalo'}-${Date.now().toString().slice(-4)}`,
         name: name.trim(),
         subtitle: subtitle.trim() || 'Detalle romántico personalizado',
         price: parsedPrice,
@@ -214,10 +234,11 @@ export const ProductsModule: React.FC = () => {
           'Regalo artesanal preparado con dedicación e incluye tarjeta personalizada.',
         includes: includesArr,
         isCustomizable,
-        isBestseller: false,
+        isBestseller,
         isActive: true,
         images,
       });
+      showToast('Producto creado y publicado en vivo.');
     }
 
     setIsModalOpen(false);
@@ -252,6 +273,12 @@ export const ProductsModule: React.FC = () => {
       </div>
 
       {/* Search */}
+      {toastMsg && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-2xl text-xs sm:text-sm font-semibold">
+          ✓ {toastMsg}
+        </div>
+      )}
+
       <div className="bg-white rounded-2xl border border-[#E2DBF0] p-4 flex items-center gap-3 shadow-xs">
         <Search className="w-4 h-4 text-[#5E546B]" />
         <input
@@ -340,14 +367,37 @@ export const ProductsModule: React.FC = () => {
                         >
                           {active ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteProduct(p.id)}
-                          className="p-2 rounded-lg text-[#5E546B] hover:bg-rose-50 hover:text-rose-700"
-                          title="Eliminar"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {confirmDeleteId === p.id ? (
+                          <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteProduct(p.id);
+                                setConfirmDeleteId(null);
+                                showToast('Producto eliminado.');
+                              }}
+                              className="text-[11px] font-bold text-rose-700 hover:underline"
+                            >
+                              Confirmar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="text-[11px] font-semibold text-[#5E546B] ml-1"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(p.id)}
+                            className="p-2 rounded-lg text-[#5E546B] hover:bg-rose-50 hover:text-rose-700"
+                            title="Eliminar"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -409,7 +459,10 @@ export const ProductsModule: React.FC = () => {
                     accept="image/*"
                     multiple
                     className="hidden"
-                    onChange={(e) => handleFilesSelected(e.target.files)}
+                    onChange={(e) => {
+                      void handleFilesSelected(e.target.files);
+                      e.target.value = '';
+                    }}
                   />
 
                   <button
@@ -614,15 +667,27 @@ export const ProductsModule: React.FC = () => {
                 />
               </div>
 
-              <label className="inline-flex items-center gap-2.5 text-sm font-medium text-[#241B30] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isCustomizable}
-                  onChange={(e) => setIsCustomizable(e.target.checked)}
-                  className="w-4 h-4 accent-[#8A65B3]"
-                />
-                Incluye tarjeta de dedicatoria personalizada
-              </label>
+              <div className="flex flex-wrap gap-5">
+                <label className="inline-flex items-center gap-2.5 text-sm font-medium text-[#241B30] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isCustomizable}
+                    onChange={(e) => setIsCustomizable(e.target.checked)}
+                    className="w-4 h-4 accent-[#8A65B3]"
+                  />
+                  Incluye tarjeta de dedicatoria personalizada
+                </label>
+
+                <label className="inline-flex items-center gap-2.5 text-sm font-medium text-[#241B30] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isBestseller}
+                    onChange={(e) => setIsBestseller(e.target.checked)}
+                    className="w-4 h-4 accent-[#8A65B3]"
+                  />
+                  Destacar en &ldquo;Los Más Vendidos&rdquo;
+                </label>
+              </div>
 
               {formError && (
                 <p className="text-xs font-semibold text-[#8A65B3] bg-[#EFE8F8] px-3 py-2 rounded-xl">

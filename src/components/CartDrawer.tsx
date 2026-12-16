@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -34,6 +34,34 @@ export const CartDrawer: React.FC = () => {
   const [districtName, setDistrictName] = useState(LIMA_DISTRICTS[0].name);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Yape');
   const [orderCode, setOrderCode] = useState('');
+
+  // Keep sender fields synced when customer logs in/out
+  useEffect(() => {
+    if (currentCustomer) {
+      setSenderName(currentCustomer.name);
+      setSenderPhone(currentCustomer.phone);
+    }
+  }, [currentCustomer]);
+
+  // Reset checkout step if cart is emptied while in checkout
+  useEffect(() => {
+    if (items.length === 0 && step === 'checkout') {
+      setStep('cart');
+    }
+  }, [items.length, step]);
+
+  // Close drawer on Escape key
+  useEffect(() => {
+    if (!isCartOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (step === 'success') setStep('cart');
+        closeCart();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isCartOpen, step, closeCart]);
 
   if (!isCartOpen) return null;
 

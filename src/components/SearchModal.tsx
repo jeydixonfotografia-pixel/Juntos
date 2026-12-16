@@ -13,12 +13,17 @@ export const SearchModal: React.FC = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (isSearchOpen) {
-      setTimeout(() => inputRef.current?.focus(), 60);
-    } else {
+    if (!isSearchOpen) {
       setQuery('');
+      return;
     }
-  }, [isSearchOpen]);
+    setTimeout(() => inputRef.current?.focus(), 60);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeSearch();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isSearchOpen, closeSearch]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();

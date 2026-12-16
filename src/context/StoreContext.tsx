@@ -25,6 +25,7 @@ interface StoreContextValue {
   categories: CategoryConfig[];
   occasions: OccasionConfig[];
   isSupabaseReady: boolean;
+  syncError: string | null;
   // Customer Auth
   currentCustomer: CustomerUser | null;
   registerCustomer: (data: Omit<CustomerUser, 'id'>) => { ok: boolean; error?: string };
@@ -46,10 +47,12 @@ interface StoreContextValue {
   createOrder: (order: Omit<Order, 'id' | 'orderCode' | 'createdAt' | 'status'>) => string;
   updateOrderStatus: (orderId: string, status: OrderStatus) => void;
   // Categories & Occasions
-  addCategory: (cat: Omit<CategoryConfig, 'isActive'>) => void;
+  addCategory: (cat: Omit<CategoryConfig, 'isActive'>) => { ok: boolean; error?: string };
   toggleCategoryActive: (slug: string) => void;
-  addOccasion: (occ: Omit<OccasionConfig, 'isActive'>) => void;
+  deleteCategory: (slug: string) => void;
+  addOccasion: (occ: Omit<OccasionConfig, 'isActive'>) => { ok: boolean; error?: string };
   toggleOccasionActive: (slug: string) => void;
+  deleteOccasion: (slug: string) => void;
   // Real-time Analytics Tracking
   trackVisit: () => void;
   trackProductClick: (productId: string) => void;
@@ -78,7 +81,6 @@ function readStorage<T>(key: string, fallback: T): T {
   }
 }
 
-/* Row mappers between Postgres snake_case and TypeScript camelCase */
 function mapDbProduct(row: Record<string, unknown>): Product {
   return {
     id: String(row.id),
@@ -191,6 +193,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     readStorage<CustomerUser | null>(KEYS.CURRENT_CUSTOMER, null)
   );
   const [isSupabaseReady, setIsSupabaseReady] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const reportDbError = (err: { message?: string } | null) => {
+    if (err?.message) {
+      setSyncError(err.message);
+    } else {
+      setSyncError(null);
+    }
+  };
 
   // Sync initial data from Supabase + subscribe to Realtime changes
   useEffect(() => {
@@ -209,20 +220,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
         if (!active) return;
 
-        if (!pRes.error && pRes.data && pRes.data.length > 0) {
+        if (!pRes.error && pRes.data) {
           setProducts(pRes.data.map(mapDbProduct));
         }
-        if (!cRes.error && cRes.data && cRes.data.length > 0) {
+        if (!cRes.error && cRes.data) {
           setCategories(cRes.data.map(mapDbCategory));
         }
-        if (!oRes.error && oRes.data && oRes.data.length > 0) {
+        if (!oRes.error && oRes.data) {
           setOccasions(oRes.data.map(mapDbOccasion));
         }
         if (!ordRes.error && ordRes.data) {
           setOrders(ordRes.data.map(mapDbOrder));
         }
         if (!custRes.error && custRes.data && custRes.data.length > 0) {
-          setCustomers(custRes.data as CustomerUser[]);
+          const dbCustomers = custRes.data as CustomerUser[];
+          setCustomers(dbCustomers);
+          setCurrentCustomer((prev) => {
+            if (!prev) return null;
+            return dbCustomers.find((c) => c.id === prev.id) || prev;
+          });
         }
         if (!anaRes.error && anaRes.data?.data) {
           setAnalytics(anaRes.data.data as StoreAnalytics);
@@ -230,15 +246,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
         if (!pRes.error) {
           setIsSupabaseReady(true);
+          setSyncError(null);
+        } else {
+          setSyncError(pRes.error.message);
         }
       } catch {
-        // Keep local fallback
+        // Keep local cache fallback when offline
       }
     }
 
     void loadFromSupabase();
 
-    // Realtime subscription for instant multi-device updates
     const channel = supabase
       .channel('juntos-realtime-sync')
       .on(
@@ -304,7 +322,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       localStorage.setItem(KEYS.PRODUCTS, JSON.stringify(products));
     } catch {
-      // Ignore
+      // Ignore storage quota
     }
   }, [products]);
 
@@ -377,7 +395,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     setCustomers((prev) => [...prev, created]);
     setCurrentCustomer(created);
-    void supabase.from('juntos_customers').insert([created]);
+    void supabase
+      .from('juntos_customers')
+      .insert([created])
+      .then(({ error }) => reportDbError(error));
     return { ok: true };
   };
 
@@ -394,17 +415,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const loginDemoCustomer = () => {
-    setOrders((prev) => {
-      const hasDemoOrders = prev.some(
-        (o) => o.customerEmail?.toLowerCase() === DEMO_CUSTOMER.email.toLowerCase()
-      );
-      if (hasDemoOrders) return prev;
-      const demoSeeds = INITIAL_ORDERS.filter(
-        (o) => o.customerEmail?.toLowerCase() === DEMO_CUSTOMER.email.toLowerCase()
-      );
-      return [...demoSeeds, ...prev];
-    });
-    setCurrentCustomer(DEMO_CUSTOMER);
+    const existingDemo = customers.find(
+      (c) => c.email.toLowerCase() === DEMO_CUSTOMER.email.toLowerCase()
+    );
+    setCurrentCustomer(existingDemo || DEMO_CUSTOMER);
   };
 
   const logoutCustomer = () => {
@@ -423,7 +437,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     void supabase
       .from('juntos_customers')
       .update({ name: updated.name, phone: updated.phone })
-      .eq('id', updated.id);
+      .eq('id', updated.id)
+      .then(({ error }) => reportDbError(error));
   };
 
   const changeCustomerPassword = (currentPassword: string, newPassword: string) => {
@@ -440,32 +455,37 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     void supabase
       .from('juntos_customers')
       .update({ password: newPassword })
-      .eq('id', updated.id);
+      .eq('id', updated.id)
+      .then(({ error }) => reportDbError(error));
     return { ok: true };
   };
 
-  // Product CRUD (instant Supabase sync)
+  // Product CRUD (side effects strictly outside state updaters)
   const addProduct = (payload: Omit<Product, 'id' | 'rating' | 'reviewCount'>) => {
     const newProduct: Product = {
       ...payload,
-      id: `jnt-${Date.now().toString().slice(-5)}`,
+      id: `jnt-${Date.now().toString().slice(-6)}`,
       rating: 5.0,
       reviewCount: 0,
       isActive: payload.isActive ?? true,
     };
     setProducts((prev) => [newProduct, ...prev]);
-    void supabase.from('juntos_products').insert([toDbProduct(newProduct)]);
+    void supabase
+      .from('juntos_products')
+      .insert([toDbProduct(newProduct)])
+      .then(({ error }) => reportDbError(error));
   };
 
   const updateProduct = (id: string, updates: Partial<Product>) => {
-    setProducts((prev) => {
-      const next = prev.map((p) => (p.id === id ? { ...p, ...updates } : p));
-      const updated = next.find((p) => p.id === id);
-      if (updated) {
-        void supabase.from('juntos_products').update(toDbProduct(updated)).eq('id', id);
-      }
-      return next;
-    });
+    const existing = products.find((p) => p.id === id);
+    if (!existing) return;
+    const merged: Product = { ...existing, ...updates };
+    setProducts((prev) => prev.map((p) => (p.id === id ? merged : p)));
+    void supabase
+      .from('juntos_products')
+      .update(toDbProduct(merged))
+      .eq('id', id)
+      .then(({ error }) => reportDbError(error));
   };
 
   const duplicateProduct = (id: string) => {
@@ -473,37 +493,46 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!found) return;
     const copy: Product = {
       ...found,
-      id: `jnt-${Date.now().toString().slice(-5)}`,
-      slug: `${found.slug}-copia-${Date.now().toString().slice(-3)}`,
+      id: `jnt-${Date.now().toString().slice(-6)}`,
+      slug: `${found.slug}-copia-${Date.now().toString().slice(-4)}`,
       name: `${found.name} (Copia)`,
       reviewCount: 0,
     };
     setProducts((prev) => [copy, ...prev]);
-    void supabase.from('juntos_products').insert([toDbProduct(copy)]);
+    void supabase
+      .from('juntos_products')
+      .insert([toDbProduct(copy)])
+      .then(({ error }) => reportDbError(error));
   };
 
   const toggleProductActive = (id: string) => {
-    setProducts((prev) => {
-      const next = prev.map((p) => (p.id === id ? { ...p, isActive: p.isActive === false } : p));
-      const updated = next.find((p) => p.id === id);
-      if (updated) {
-        void supabase
-          .from('juntos_products')
-          .update({ is_active: updated.isActive !== false })
-          .eq('id', id);
-      }
-      return next;
-    });
+    const found = products.find((p) => p.id === id);
+    if (!found) return;
+    const nextActive = found.isActive === false;
+    setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, isActive: nextActive } : p)));
+    void supabase
+      .from('juntos_products')
+      .update({ is_active: nextActive })
+      .eq('id', id)
+      .then(({ error }) => reportDbError(error));
   };
 
   const deleteProduct = (id: string) => {
     setProducts((prev) => prev.filter((p) => p.id !== id));
-    void supabase.from('juntos_products').delete().eq('id', id);
+    void supabase
+      .from('juntos_products')
+      .delete()
+      .eq('id', id)
+      .then(({ error }) => reportDbError(error));
   };
 
-  // Order management
+  // Order management (collision-free code + stock decrement)
   const createOrder = (payload: Omit<Order, 'id' | 'orderCode' | 'createdAt' | 'status'>) => {
-    const orderCode = `JNT-${Math.floor(4900 + Math.random() * 5000)}`;
+    let orderCode = `JNT-${Math.floor(10000 + Math.random() * 89999)}`;
+    while (orders.some((o) => o.orderCode === orderCode)) {
+      orderCode = `JNT-${Math.floor(10000 + Math.random() * 89999)}`;
+    }
+
     const newOrder: Order = {
       ...payload,
       id: `ord-${Date.now()}`,
@@ -513,146 +542,206 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     setOrders((prev) => [newOrder, ...prev]);
 
-    void supabase.from('juntos_orders').insert([
-      {
-        id: newOrder.id,
-        order_code: newOrder.orderCode,
-        created_at: newOrder.createdAt,
-        customer_email: newOrder.customerEmail ?? null,
-        sender_name: newOrder.senderName,
-        sender_phone: newOrder.senderPhone,
-        recipient_phone: newOrder.recipientPhone,
-        district: newOrder.district,
-        address: newOrder.address,
-        delivery_fee: newOrder.deliveryFee,
-        subtotal: newOrder.subtotal,
-        total: newOrder.total,
-        payment_method: newOrder.paymentMethod,
-        status: newOrder.status,
-        items: newOrder.items,
-      },
-    ]);
+    void supabase
+      .from('juntos_orders')
+      .insert([
+        {
+          id: newOrder.id,
+          order_code: newOrder.orderCode,
+          created_at: newOrder.createdAt,
+          customer_email: newOrder.customerEmail ?? null,
+          sender_name: newOrder.senderName,
+          sender_phone: newOrder.senderPhone,
+          recipient_phone: newOrder.recipientPhone,
+          district: newOrder.district,
+          address: newOrder.address,
+          delivery_fee: newOrder.deliveryFee,
+          subtotal: newOrder.subtotal,
+          total: newOrder.total,
+          payment_method: newOrder.paymentMethod,
+          status: newOrder.status,
+          items: newOrder.items,
+        },
+      ])
+      .then(({ error }) => reportDbError(error));
 
-    setAnalytics((prev) => {
-      const updatedWeeks = [...prev.weeklyComparison];
-      const lastIdx = updatedWeeks.length - 1;
-      updatedWeeks[lastIdx] = {
-        ...updatedWeeks[lastIdx],
-        currentMonth: updatedWeeks[lastIdx].currentMonth + payload.total,
-        ordersCurrent: updatedWeeks[lastIdx].ordersCurrent + 1,
-      };
-      const nextAnalytics = { ...prev, weeklyComparison: updatedWeeks };
-      void supabase.from('juntos_analytics').upsert([{ id: 'global', data: nextAnalytics }]);
-      return nextAnalytics;
-    });
+    // Decrement purchased product stock in state + Supabase
+    const qtyByProduct = new Map<string, number>();
+    for (const item of payload.items) {
+      qtyByProduct.set(item.productId, (qtyByProduct.get(item.productId) || 0) + item.quantity);
+    }
+    if (qtyByProduct.size > 0) {
+      const nextProducts = products.map((p) => {
+        const bought = qtyByProduct.get(p.id);
+        if (!bought) return p;
+        return { ...p, stock: Math.max(0, p.stock - bought) };
+      });
+      setProducts(nextProducts);
+      for (const [prodId] of qtyByProduct) {
+        const updatedProd = nextProducts.find((p) => p.id === prodId);
+        if (updatedProd) {
+          void supabase
+            .from('juntos_products')
+            .update({ stock: updatedProd.stock })
+            .eq('id', prodId);
+        }
+      }
+    }
+
+    // Update weekly analytics cleanly outside state updater
+    const updatedWeeks = [...analytics.weeklyComparison];
+    const lastIdx = updatedWeeks.length - 1;
+    updatedWeeks[lastIdx] = {
+      ...updatedWeeks[lastIdx],
+      currentMonth: updatedWeeks[lastIdx].currentMonth + payload.total,
+      ordersCurrent: updatedWeeks[lastIdx].ordersCurrent + 1,
+    };
+    const nextAnalytics: StoreAnalytics = { ...analytics, weeklyComparison: updatedWeeks };
+    setAnalytics(nextAnalytics);
+    void supabase.from('juntos_analytics').upsert([{ id: 'global', data: nextAnalytics }]);
 
     return orderCode;
   };
 
   const updateOrderStatus = (orderId: string, status: OrderStatus) => {
     setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
-    void supabase.from('juntos_orders').update({ status }).eq('id', orderId);
+    void supabase
+      .from('juntos_orders')
+      .update({ status })
+      .eq('id', orderId)
+      .then(({ error }) => reportDbError(error));
   };
 
   // Categories & Occasions
   const addCategory = (cat: Omit<CategoryConfig, 'isActive'>) => {
+    if (!cat.slug) return { ok: false, error: 'Nombre de categoría inválido.' };
+    if (categories.some((c) => c.slug === cat.slug)) {
+      return { ok: false, error: 'Ya existe una categoría con ese nombre.' };
+    }
     const newCat: CategoryConfig = { ...cat, isActive: true };
     setCategories((prev) => [...prev, newCat]);
-    void supabase.from('juntos_categories').insert([
-      {
-        slug: newCat.slug,
-        label: newCat.label,
-        short_label: newCat.shortLabel,
-        image: newCat.image,
-        is_active: true,
-      },
-    ]);
+    void supabase
+      .from('juntos_categories')
+      .insert([
+        {
+          slug: newCat.slug,
+          label: newCat.label,
+          short_label: newCat.shortLabel,
+          image: newCat.image,
+          is_active: true,
+        },
+      ])
+      .then(({ error }) => reportDbError(error));
+    return { ok: true };
   };
 
   const toggleCategoryActive = (slug: string) => {
-    setCategories((prev) => {
-      const next = prev.map((c) => (c.slug === slug ? { ...c, isActive: !c.isActive } : c));
-      const updated = next.find((c) => c.slug === slug);
-      if (updated) {
-        void supabase
-          .from('juntos_categories')
-          .update({ is_active: updated.isActive })
-          .eq('slug', slug);
-      }
-      return next;
-    });
+    const found = categories.find((c) => c.slug === slug);
+    if (!found) return;
+    const nextActive = !found.isActive;
+    setCategories((prev) =>
+      prev.map((c) => (c.slug === slug ? { ...c, isActive: nextActive } : c))
+    );
+    void supabase
+      .from('juntos_categories')
+      .update({ is_active: nextActive })
+      .eq('slug', slug)
+      .then(({ error }) => reportDbError(error));
+  };
+
+  const deleteCategory = (slug: string) => {
+    setCategories((prev) => prev.filter((c) => c.slug !== slug));
+    void supabase
+      .from('juntos_categories')
+      .delete()
+      .eq('slug', slug)
+      .then(({ error }) => reportDbError(error));
   };
 
   const addOccasion = (occ: Omit<OccasionConfig, 'isActive'>) => {
+    if (!occ.slug) return { ok: false, error: 'Nombre de ocasión inválido.' };
+    if (occasions.some((o) => o.slug === occ.slug)) {
+      return { ok: false, error: 'Ya existe una ocasión con ese nombre.' };
+    }
     const newOcc: OccasionConfig = { ...occ, isActive: true };
     setOccasions((prev) => [...prev, newOcc]);
-    void supabase.from('juntos_occasions').insert([
-      {
-        slug: newOcc.slug,
-        label: newOcc.label,
-        description: newOcc.description,
-        is_active: true,
-      },
-    ]);
+    void supabase
+      .from('juntos_occasions')
+      .insert([
+        {
+          slug: newOcc.slug,
+          label: newOcc.label,
+          description: newOcc.description,
+          is_active: true,
+        },
+      ])
+      .then(({ error }) => reportDbError(error));
+    return { ok: true };
   };
 
   const toggleOccasionActive = (slug: string) => {
-    setOccasions((prev) => {
-      const next = prev.map((o) => (o.slug === slug ? { ...o, isActive: !o.isActive } : o));
-      const updated = next.find((o) => o.slug === slug);
-      if (updated) {
-        void supabase
-          .from('juntos_occasions')
-          .update({ is_active: updated.isActive })
-          .eq('slug', slug);
-      }
-      return next;
-    });
+    const found = occasions.find((o) => o.slug === slug);
+    if (!found) return;
+    const nextActive = !found.isActive;
+    setOccasions((prev) =>
+      prev.map((o) => (o.slug === slug ? { ...o, isActive: nextActive } : o))
+    );
+    void supabase
+      .from('juntos_occasions')
+      .update({ is_active: nextActive })
+      .eq('slug', slug)
+      .then(({ error }) => reportDbError(error));
   };
 
-  // Analytics
+  const deleteOccasion = (slug: string) => {
+    setOccasions((prev) => prev.filter((o) => o.slug !== slug));
+    void supabase
+      .from('juntos_occasions')
+      .delete()
+      .eq('slug', slug)
+      .then(({ error }) => reportDbError(error));
+  };
+
+  // Analytics (clean side effects outside setState updaters)
   const trackVisit = () => {
     try {
       if (sessionStorage.getItem(KEYS.SESSION_VISITED)) return;
       sessionStorage.setItem(KEYS.SESSION_VISITED, '1');
-      setAnalytics((prev) => {
-        const next = { ...prev, currentMonthVisits: prev.currentMonthVisits + 1 };
-        void supabase.from('juntos_analytics').upsert([{ id: 'global', data: next }]);
-        return next;
-      });
+      const next: StoreAnalytics = {
+        ...analytics,
+        currentMonthVisits: analytics.currentMonthVisits + 1,
+      };
+      setAnalytics(next);
+      void supabase.from('juntos_analytics').upsert([{ id: 'global', data: next }]);
     } catch {
       // Ignore
     }
   };
 
   const trackProductClick = (productId: string) => {
-    setAnalytics((prev) => {
-      const curr = prev.productStats[productId] || { clicks: 0, addToCarts: 0 };
-      const next = {
-        ...prev,
-        productStats: {
-          ...prev.productStats,
-          [productId]: { ...curr, clicks: curr.clicks + 1 },
-        },
-      };
-      void supabase.from('juntos_analytics').upsert([{ id: 'global', data: next }]);
-      return next;
-    });
+    const curr = analytics.productStats[productId] || { clicks: 0, addToCarts: 0 };
+    const next: StoreAnalytics = {
+      ...analytics,
+      productStats: {
+        ...analytics.productStats,
+        [productId]: { ...curr, clicks: curr.clicks + 1 },
+      },
+    };
+    setAnalytics(next);
+    void supabase.from('juntos_analytics').upsert([{ id: 'global', data: next }]);
   };
 
   const trackAddToCart = (productId: string) => {
-    setAnalytics((prev) => {
-      const curr = prev.productStats[productId] || { clicks: 0, addToCarts: 0 };
-      const next = {
-        ...prev,
-        productStats: {
-          ...prev.productStats,
-          [productId]: { ...curr, addToCarts: curr.addToCarts + 1 },
-        },
-      };
-      void supabase.from('juntos_analytics').upsert([{ id: 'global', data: next }]);
-      return next;
-    });
+    const curr = analytics.productStats[productId] || { clicks: 0, addToCarts: 0 };
+    const next: StoreAnalytics = {
+      ...analytics,
+      productStats: {
+        ...analytics.productStats,
+        [productId]: { ...curr, addToCarts: curr.addToCarts + 1 },
+      },
+    };
+    setAnalytics(next);
+    void supabase.from('juntos_analytics').upsert([{ id: 'global', data: next }]);
   };
 
   return (
@@ -665,6 +754,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         categories,
         occasions,
         isSupabaseReady,
+        syncError,
         currentCustomer,
         registerCustomer,
         loginCustomer,
@@ -681,8 +771,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateOrderStatus,
         addCategory,
         toggleCategoryActive,
+        deleteCategory,
         addOccasion,
         toggleOccasionActive,
+        deleteOccasion,
         trackVisit,
         trackProductClick,
         trackAddToCart,

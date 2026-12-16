@@ -1,4 +1,4 @@
-﻿import React, { useMemo, useState } from 'react';
+﻿import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { SlidersHorizontal } from 'lucide-react';
 import { ProductCard } from '../components/ProductCard';
@@ -17,14 +17,24 @@ const OCCASION_LABELS: Record<OccasionSlug, string> = {
 };
 
 export const CatalogPage: React.FC = () => {
-  const { activeProducts, categories } = useStore();
+  const { activeProducts, categories, occasions } = useStore();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCat = (searchParams.get('categoria') as CategorySlug) || 'todos';
   const occasionParam = searchParams.get('ocasion') as OccasionSlug | null;
 
-  const [maxPrice, setMaxPrice] = useState<number>(220);
-  const [appliedMaxPrice, setAppliedMaxPrice] = useState<number>(220);
+  const catalogMaxPrice = useMemo(() => {
+    const highest = activeProducts.reduce((max, p) => Math.max(max, p.price), 220);
+    return Math.max(250, Math.ceil(highest / 10) * 10);
+  }, [activeProducts]);
+
+  const [maxPrice, setMaxPrice] = useState<number>(catalogMaxPrice);
+  const [appliedMaxPrice, setAppliedMaxPrice] = useState<number>(catalogMaxPrice);
   const [sortBy, setSortBy] = useState<SortOption>('popular');
+
+  useEffect(() => {
+    setMaxPrice((prev) => (prev < catalogMaxPrice ? catalogMaxPrice : prev));
+    setAppliedMaxPrice((prev) => (prev < catalogMaxPrice ? catalogMaxPrice : prev));
+  }, [catalogMaxPrice]);
 
   const activeCategory: string = initialCat;
 
@@ -40,8 +50,8 @@ export const CatalogPage: React.FC = () => {
   };
 
   const clearAllFilters = () => {
-    setMaxPrice(220);
-    setAppliedMaxPrice(220);
+    setMaxPrice(catalogMaxPrice);
+    setAppliedMaxPrice(catalogMaxPrice);
     setSortBy('popular');
     setSearchParams({});
   };
@@ -64,7 +74,7 @@ export const CatalogPage: React.FC = () => {
     } else if (sortBy === 'price-desc') {
       list.sort((a, b) => b.price - a.price);
     } else if (sortBy === 'newest') {
-      list.reverse();
+      // Keep Supabase newest-first order
     } else {
       list.sort((a, b) => b.reviewCount - a.reviewCount);
     }
@@ -73,7 +83,9 @@ export const CatalogPage: React.FC = () => {
   }, [activeProducts, activeCategory, occasionParam, appliedMaxPrice, sortBy]);
 
   const pageTitle = occasionParam
-    ? OCCASION_LABELS[occasionParam] || 'Colección Especial'
+    ? occasions.find((o) => o.slug === occasionParam)?.label ||
+      OCCASION_LABELS[occasionParam] ||
+      'Colección Especial'
     : activeCategory === 'todos'
       ? 'Detalles & Regalos para Enamorar'
       : categories.find((c) => c.slug === activeCategory)?.label || 'Catálogo';
@@ -121,15 +133,15 @@ export const CatalogPage: React.FC = () => {
               </h2>
               <input
                 type="range"
-                min={60}
-                max={220}
+                min={50}
+                max={catalogMaxPrice}
                 step={5}
                 value={maxPrice}
                 onChange={(e) => setMaxPrice(Number(e.target.value))}
                 className="w-full accent-[#8A65B3] cursor-pointer"
               />
               <div className="flex items-center justify-between text-xs font-bold text-[#241B30] mt-2">
-                <span className="px-2.5 py-1 rounded-lg bg-[#EEEBF5]">S/ 60</span>
+                <span className="px-2.5 py-1 rounded-lg bg-[#EEEBF5]">S/ 50</span>
                 <span className="px-2.5 py-1 rounded-lg bg-[#EFE8F8] text-[#8A65B3]">
                   Hasta S/ {maxPrice}
                 </span>
@@ -206,8 +218,10 @@ export const CatalogPage: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white px-5 py-3.5 rounded-2xl border border-[#E2DBF0] shadow-xs">
               <p className="text-xs sm:text-sm text-[#5E546B]">
                 Mostrando{' '}
-                <strong className="text-[#241B30]">1 – {filteredProducts.length}</strong> de{' '}
-                <strong className="text-[#241B30]">{filteredProducts.length}</strong> resultados
+                <strong className="text-[#241B30]">
+                  {filteredProducts.length === 0 ? '0' : `1 – ${filteredProducts.length}`}
+                </strong>{' '}
+                de <strong className="text-[#241B30]">{filteredProducts.length}</strong> resultados
               </p>
 
               <div className="flex items-center gap-2.5">

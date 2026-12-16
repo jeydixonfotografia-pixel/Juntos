@@ -2,7 +2,7 @@
 import { Calendar, MapPin, MessageCircle, Search } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import type { OrderStatus } from '../../types/store';
-import { buildWhatsAppUrl, formatPEN } from '../../utils/format';
+import { buildWhatsAppUrlTo, formatPEN } from '../../utils/format';
 
 const STATUS_OPTIONS: OrderStatus[] = [
   'Pendiente',
@@ -182,7 +182,8 @@ export const OrdersModule: React.FC = () => {
                   </div>
 
                   <a
-                    href={buildWhatsAppUrl(
+                    href={buildWhatsAppUrlTo(
+                      order.senderPhone,
                       `Hola ${order.senderName} 💌, te escribimos de Juntos por tu pedido #${order.orderCode} (Estado: ${order.status}).`
                     )}
                     target="_blank"

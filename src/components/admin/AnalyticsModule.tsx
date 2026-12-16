@@ -34,6 +34,7 @@ export const AnalyticsModule: React.FC = () => {
 
   const pendingOrders = orders.filter((o) => o.status === 'Pendiente').length;
   const preparingOrders = orders.filter((o) => o.status === 'En preparación').length;
+  const inTransitOrders = orders.filter((o) => o.status === 'En camino').length;
   const deliveredOrders = orders.filter((o) => o.status === 'Entregado').length;
 
   const rankedProducts = useMemo(() => {
@@ -123,6 +124,7 @@ export const AnalyticsModule: React.FC = () => {
           <p className="text-xs text-[#5E546B]">
             <strong className="text-amber-700">{pendingOrders} pend.</strong> •{' '}
             <strong className="text-blue-700">{preparingOrders} prep.</strong> •{' '}
+            <strong className="text-purple-700">{inTransitOrders} camino</strong> •{' '}
             <strong className="text-emerald-700">{deliveredOrders} entreg.</strong>
           </p>
         </div>
@@ -140,8 +142,20 @@ export const AnalyticsModule: React.FC = () => {
           <p className="text-2xl sm:text-3xl font-extrabold text-[#241B30]">
             {analytics.currentMonthVisits.toLocaleString('es-PE')}
           </p>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700">
-            <ArrowUpRight className="w-3.5 h-3.5" />+{visitsGrowth.toFixed(1)}% vs mes pasado
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold ${
+              visitsGrowth >= 0
+                ? 'bg-emerald-50 text-emerald-700'
+                : 'bg-rose-50 text-rose-700'
+            }`}
+          >
+            {visitsGrowth >= 0 ? (
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            ) : (
+              <ArrowDownRight className="w-3.5 h-3.5" />
+            )}
+            {visitsGrowth >= 0 ? '+' : ''}
+            {visitsGrowth.toFixed(1)}% vs mes pasado
           </span>
         </div>
 

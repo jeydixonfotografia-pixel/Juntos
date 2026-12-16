@@ -54,6 +54,25 @@ export const ProductDetailPage: React.FC = () => {
     setValidationError('');
   }, [slug]);
 
+  if (!product) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-20 text-center space-y-4">
+        <h1 className="font-editorial text-3xl font-semibold text-[#241B30]">
+          Producto no disponible
+        </h1>
+        <Link
+          to="/catalogo"
+          className="inline-block px-6 py-3 rounded-full bg-[#8A65B3] text-white text-sm font-bold"
+        >
+          Volver al Catálogo
+        </Link>
+      </div>
+    );
+  }
+
+  const safeImageIndex = Math.min(selectedImage, Math.max(product.images.length - 1, 0));
+  const isOutOfStock = product.stock <= 0;
+
   const toggleExtra = (extra: ProductExtra) => {
     setSelectedExtras((prev) =>
       prev.some((e) => e.id === extra.id)
@@ -110,8 +129,8 @@ export const ProductDetailPage: React.FC = () => {
         <div className="lg:col-span-6 space-y-4">
           <div className="relative aspect-[4/5] rounded-3xl overflow-hidden bg-[#EEEBF5] border border-[#E2DBF0]">
             <img
-              src={product.images[selectedImage]}
-              alt={`${product.name} - ${GALLERY_LABELS[selectedImage] || 'Vista'}`}
+              src={product.images[safeImageIndex]}
+              alt={`${product.name} - ${GALLERY_LABELS[safeImageIndex] || `Vista ${safeImageIndex + 1}`}`}
               className="w-full h-full object-cover"
             />
             {product.badge && (
@@ -121,29 +140,36 @@ export const ProductDetailPage: React.FC = () => {
             )}
           </div>
 
-          <div className="grid grid-cols-4 gap-3">
-            {product.images.map((img, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => setSelectedImage(idx)}
-                className={`group relative aspect-square rounded-2xl overflow-hidden border-2 transition-all bg-[#EEEBF5] ${
-                  selectedImage === idx
-                    ? 'border-[#8A65B3] shadow-sm'
-                    : 'border-transparent opacity-75 hover:opacity-100'
-                }`}
-              >
-                <img
-                  src={img}
-                  alt={GALLERY_LABELS[idx] || `Miniatura ${idx + 1}`}
-                  className="w-full h-full object-cover"
-                />
-              </button>
-            ))}
-          </div>
-          <p className="text-xs text-center text-[#5E546B]">
-            Vista actual: <strong className="text-[#241B30]">{GALLERY_LABELS[selectedImage]}</strong>
-          </p>
+          {product.images.length > 1 && (
+            <>
+              <div className="grid grid-cols-4 gap-3">
+                {product.images.map((img, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setSelectedImage(idx)}
+                    className={`group relative aspect-square rounded-2xl overflow-hidden border-2 transition-all bg-[#EEEBF5] ${
+                      safeImageIndex === idx
+                        ? 'border-[#8A65B3] shadow-sm'
+                        : 'border-transparent opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <img
+                      src={img}
+                      alt={GALLERY_LABELS[idx] || `Miniatura ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-center text-[#5E546B]">
+                Vista actual:{' '}
+                <strong className="text-[#241B30]">
+                  {GALLERY_LABELS[safeImageIndex] || `Vista ${safeImageIndex + 1}`}
+                </strong>
+              </p>
+            </>
+          )}
         </div>
 
         {/* RIGHT COLUMN: Gift Configurator (Liquid Glass) */}
@@ -158,8 +184,14 @@ export const ProductDetailPage: React.FC = () => {
                     ({product.reviewCount} reseñas verificadas)
                   </span>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-[#EFE8F8] text-[#8A65B3] text-xs font-semibold">
-                  Stock disponible: {product.stock}
+                <span
+                  className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                    isOutOfStock
+                      ? 'bg-rose-50 text-rose-700'
+                      : 'bg-[#EFE8F8] text-[#8A65B3]'
+                  }`}
+                >
+                  {isOutOfStock ? 'Agotado temporalmente' : `Stock disponible: ${product.stock}`}
                 </span>
               </div>
 
@@ -306,10 +338,13 @@ export const ProductDetailPage: React.FC = () => {
               <div className="pt-2 space-y-2.5">
                 <button
                   type="submit"
-                  className="liquid-glass-cta w-full py-4 px-6 rounded-xl text-white text-sm sm:text-base font-semibold flex items-center justify-center gap-2"
+                  disabled={isOutOfStock}
+                  className="liquid-glass-cta w-full py-4 px-6 rounded-xl text-white text-sm sm:text-base font-semibold flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <ShoppingBag className="w-5 h-5" />
-                  Agregar al Carrito • {formatPEN(totalPrice)}
+                  {isOutOfStock
+                    ? 'Producto Agotado'
+                    : `Agregar al Carrito • ${formatPEN(totalPrice)}`}
                 </button>
 
                 <a

@@ -107,8 +107,8 @@ export const CustomerAccountPage: React.FC = () => {
   const [showPass, setShowPass] = useState(false);
   const [passMsg, setPassMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Saved addresses (local per customer demo/session)
-  const [addresses, setAddresses] = useState<SavedAddress[]>([
+  // Saved addresses persisted per customer in localStorage
+  const defaultDemoAddresses: SavedAddress[] = [
     {
       id: 'addr-1',
       label: 'Casa de Valentina',
@@ -121,11 +121,60 @@ export const CustomerAccountPage: React.FC = () => {
       district: 'San Isidro',
       address: 'Calle Los Libertadores 285, Oficina 3B',
     },
-  ]);
+  ];
+
+  const [addresses, setAddresses] = useState<SavedAddress[]>([]);
   const [newAddrLabel, setNewAddrLabel] = useState('');
   const [newAddrDistrict, setNewAddrDistrict] = useState(LIMA_DISTRICTS[0].name);
   const [newAddrLine, setNewAddrLine] = useState('');
 
+  useEffect(() => {
+    if (!currentCustomer) {
+      setAddresses([]);
+      return;
+    }
+    const key = `juntos_addresses_${currentCustomer.email.toLowerCase()}`;
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved) {
+        setAddresses(JSON.parse(saved) as SavedAddress[]);
+      } else {
+        const initial =
+          currentCustomer.email.toLowerCase() === DEMO_CUSTOMER.email.toLowerCase()
+            ? defaultDemoAddresses
+            : [];
+        setAddresses(initial);
+      }
+    } catch {
+      setAddresses([]);
+    }
+  }, [currentCustomer?.email]);
+
+  const persistAddresses = (next: SavedAddress[]) => {
+    setAddresses(next);
+    if (!currentCustomer) return;
+    try {
+      localStorage.setItem(
+        `juntos_addresses_${currentCustomer.email.toLowerCase()}`,
+        JSON.stringify(next)
+      );
+    } catch {
+      // Ignore
+    }
+  };
+
+  // All customer orders (unfiltered, used for Resumen & counters)
+  const allCustomerOrders = useMemo(() => {
+    if (!currentCustomer) return [];
+    const emailLower = currentCustomer.email.toLowerCase();
+    return orders.filter(
+      (o) =>
+        o.customerEmail?.toLowerCase() === emailLower ||
+        o.senderPhone.replace(/\s+/g, '') === currentCustomer.phone.replace(/\s+/g, '')
+    );
+  }, [currentCustomer, orders]);
+
+  // Filtered orders (only for Mis Pedidos tab)
   const customerOrders = useMemo(() => {
     if (!currentCustomer) return [];
     const emailLower = currentCustomer.email.toLowerCase();
@@ -135,34 +184,20 @@ export const CustomerAccountPage: React.FC = () => {
       const belongs =
         o.customerEmail?.toLowerCase() === emailLower ||
         o.senderPhone.replace(/\s+/g, '') === currentCustomer.phone.replace(/\s+/g, '');
-      const matchesLookup = lookup && o.orderCode.toLowerCase() === lookup;
-      if (!belongs && !matchesLookup) return false;
+      const matchesLookup = lookup && o.orderCode.toLowerCase().includes(lookup);
+      if (lookup) {
+        if (!matchesLookup) return false;
+      } else if (!belongs) {
+        return false;
+      }
       if (orderFilter === 'en-curso') return o.status !== 'Entregado';
       if (orderFilter === 'entregados') return o.status === 'Entregado';
       return true;
     });
   }, [currentCustomer, orders, orderLookup, orderFilter]);
 
-  const allCustomerOrdersCount = useMemo(() => {
-    if (!currentCustomer) return 0;
-    const emailLower = currentCustomer.email.toLowerCase();
-    return orders.filter(
-      (o) =>
-        o.customerEmail?.toLowerCase() === emailLower ||
-        o.senderPhone.replace(/\s+/g, '') === currentCustomer.phone.replace(/\s+/g, '')
-    ).length;
-  }, [currentCustomer, orders]);
-
-  const activeOrdersCount = useMemo(() => {
-    if (!currentCustomer) return 0;
-    const emailLower = currentCustomer.email.toLowerCase();
-    return orders.filter(
-      (o) =>
-        (o.customerEmail?.toLowerCase() === emailLower ||
-          o.senderPhone.replace(/\s+/g, '') === currentCustomer.phone.replace(/\s+/g, '')) &&
-        o.status !== 'Entregado'
-    ).length;
-  }, [currentCustomer, orders]);
+  const allCustomerOrdersCount = allCustomerOrders.length;
+  const activeOrdersCount = allCustomerOrders.filter((o) => o.status !== 'Entregado').length;
 
   const handleAuthSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -208,8 +243,8 @@ export const CustomerAccountPage: React.FC = () => {
   const handleAddAddress = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newAddrLabel.trim() || !newAddrLine.trim()) return;
-    setAddresses((prev) => [
-      ...prev,
+    persistAddresses([
+      ...addresses,
       {
         id: `addr-${Date.now()}`,
         label: newAddrLabel.trim(),
@@ -553,17 +588,17 @@ export const CustomerAccountPage: React.FC = () => {
             })}
           </nav>
 
-          <div className="pt-3 border-t border-[#E8E2F3] hidden lg:block space-y-2">
+          <div className="pt-3 border-t border-[#E8E2F3] flex lg:flex-col gap-2">
             <Link
               to="/catalogo"
-              className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#F7F6FA] hover:bg-[#EFE8F8] text-[#6B4791] text-xs font-bold transition-colors"
+              className="flex-1 lg:w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#F7F6FA] hover:bg-[#EFE8F8] text-[#6B4791] text-xs font-bold transition-colors"
             >
               Explorar Catálogo <ArrowUpRight className="w-3.5 h-3.5" />
             </Link>
             <button
               type="button"
               onClick={logoutCustomer}
-              className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 transition-colors"
+              className="flex-1 lg:w-full inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
               Cerrar Sesión
@@ -638,7 +673,7 @@ export const CustomerAccountPage: React.FC = () => {
                 </button>
               </div>
 
-              {customerOrders[0] && (
+              {allCustomerOrders[0] && (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <h2 className="font-editorial text-2xl font-semibold text-[#241B30]">
@@ -652,7 +687,7 @@ export const CustomerAccountPage: React.FC = () => {
                       Ver todos ({allCustomerOrdersCount})
                     </button>
                   </div>
-                  {renderOrderCard(customerOrders[0])}
+                  {renderOrderCard(allCustomerOrders[0])}
                 </div>
               )}
             </div>
@@ -817,7 +852,9 @@ export const CustomerAccountPage: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setAddresses((prev) => prev.filter((a) => a.id !== addr.id))}
+                      onClick={() =>
+                        persistAddresses(addresses.filter((a) => a.id !== addr.id))
+                      }
                       className="p-1.5 rounded-lg text-[#5E546B] hover:text-rose-600 hover:bg-rose-50"
                       title="Eliminar dirección"
                     >
