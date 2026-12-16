@@ -4,9 +4,7 @@ import {
   ArrowUpRight,
   BarChart3,
   CalendarHeart,
-  CheckCircle2,
-  Download,
-  Globe,
+  Database,
   LogOut,
   Menu,
   Package,
@@ -23,16 +21,9 @@ import { useStore } from '../context/StoreContext';
 type AdminTab = 'analytics' | 'products' | 'orders' | 'categories';
 
 const AUTH_KEY = 'juntos_admin_session_v1';
-const GH_TOKEN_KEY = 'juntos_gh_publish_token_v1';
 
 export const AdminPage: React.FC = () => {
-  const {
-    hasUnpublishedChanges,
-    isAutoPublishing,
-    lastPublishError,
-    publishToGitHub,
-    exportStoreJson,
-  } = useStore();
+  const { isSupabaseReady } = useStore();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     try {
       return localStorage.getItem(AUTH_KEY) === 'active';
@@ -42,52 +33,6 @@ export const AdminPage: React.FC = () => {
   });
   const [activeTab, setActiveTab] = useState<AdminTab>('analytics');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [publishModalOpen, setPublishModalOpen] = useState(false);
-  const [ghToken, setGhToken] = useState<string>(() => {
-    try {
-      return localStorage.getItem(GH_TOKEN_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
-  const [publishing, setPublishing] = useState(false);
-  const [publishStatus, setPublishStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(
-    null
-  );
-
-  const handlePublish = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPublishing(true);
-    setPublishStatus(null);
-    try {
-      localStorage.setItem(GH_TOKEN_KEY, ghToken.trim());
-    } catch {
-      // Ignore
-    }
-    const res = await publishToGitHub(ghToken);
-    setPublishing(false);
-    if (res.ok) {
-      setPublishStatus({
-        type: 'ok',
-        text: '¡Publicado! GitHub Pages se actualizará en ~45 segundos para todos los usuarios.',
-      });
-    } else {
-      setPublishStatus({
-        type: 'err',
-        text: res.error || 'No se pudo publicar en GitHub.',
-      });
-    }
-  };
-
-  const handleDownloadJson = () => {
-    const blob = new Blob([exportStoreJson()], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'store-data.json';
-    a.click();
-    URL.revokeObjectURL(url);
-  };
 
   const handleLoginSuccess = () => {
     try {
@@ -180,30 +125,16 @@ export const AdminPage: React.FC = () => {
 
       {/* Bottom Actions */}
       <div className="pt-4 border-t border-[#E8E2F3] space-y-2">
-        <button
-          type="button"
-          onClick={() => {
-            setPublishStatus(null);
-            setPublishModalOpen(true);
-            setSidebarOpen(false);
-          }}
-          className={`w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors ${
-            isAutoPublishing
-              ? 'bg-amber-50 text-amber-800 border border-amber-200'
-              : hasUnpublishedChanges
-                ? 'bg-[#8A65B3] hover:bg-[#6B4791] text-white shadow-sm'
-                : 'bg-[#EFE8F8] hover:bg-[#D6C5EC] text-[#6B4791]'
+        <div
+          className={`w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-[11px] font-bold ${
+            isSupabaseReady
+              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+              : 'bg-[#EEEBF5] text-[#5E546B]'
           }`}
         >
-          <Globe className="w-3.5 h-3.5" />
-          <span>
-            {isAutoPublishing
-              ? 'Auto-publicando...'
-              : hasUnpublishedChanges
-                ? 'Conectar Auto-Publicación'
-                : 'Auto-Publicación Activa'}
-          </span>
-        </button>
+          <Database className="w-3.5 h-3.5" />
+          <span>{isSupabaseReady ? 'Supabase Realtime Activo' : 'Conectando Supabase...'}</span>
+        </div>
 
         <Link
           to="/"
@@ -261,121 +192,12 @@ export const AdminPage: React.FC = () => {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {isAutoPublishing && (
-            <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-xs sm:text-sm text-amber-900 font-semibold">
-              Sincronizando tus cambios automáticamente con GitHub...
-            </div>
-          )}
-
-          {lastPublishError && (
-            <div className="mb-6 bg-rose-50 border border-rose-200 rounded-2xl px-4 py-3 text-xs sm:text-sm text-rose-800 font-semibold">
-              No se pudo auto-publicar: {lastPublishError}
-            </div>
-          )}
-
-          {hasUnpublishedChanges && !isAutoPublishing && (
-            <div className="mb-6 bg-[#EFE8F8] border border-[#D6C5EC] rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <p className="text-xs sm:text-sm text-[#241B30]">
-                <strong>Auto-publicación pendiente:</strong> Conecta tu Token de GitHub una sola
-                vez para que cada cambio que guardes se publique automáticamente para todos.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setPublishStatus(null);
-                  setPublishModalOpen(true);
-                }}
-                className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#8A65B3] hover:bg-[#6B4791] text-white text-xs font-bold transition-colors"
-              >
-                <Globe className="w-3.5 h-3.5" />
-                Conectar Ahora
-              </button>
-            </div>
-          )}
-
           {activeTab === 'analytics' && <AnalyticsModule />}
           {activeTab === 'products' && <ProductsModule />}
           {activeTab === 'orders' && <OrdersModule />}
           {activeTab === 'categories' && <CategoriesModule />}
         </main>
       </div>
-
-      {/* Global Publish to GitHub Pages Modal */}
-      {publishModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#241B30]/50 backdrop-blur-xs">
-          <div className="bg-[#F7F6FA] w-full max-w-lg rounded-3xl border border-[#E2DBF0] shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-[#E2DBF0]">
-              <div className="flex items-center gap-2">
-                <Globe className="w-5 h-5 text-[#8A65B3]" />
-                <h2 className="font-editorial text-2xl font-semibold text-[#241B30]">
-                  Publicar Cambios en la Web
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPublishModalOpen(false)}
-                className="p-2 rounded-full text-[#5E546B] hover:bg-[#EFE8F8]"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handlePublish} className="p-6 space-y-4">
-              <p className="text-xs sm:text-sm text-[#5E546B] leading-relaxed">
-                Para que <strong>todos los usuarios normales</strong> vean tus productos nuevos o
-                precios editados desde cualquier celular, conecta una sola vez tu{' '}
-                <strong>Token de GitHub</strong> (se guarda solo en este navegador):
-              </p>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#241B30] mb-1">
-                  GitHub Personal Access Token (con permiso Contents: Read & Write)
-                </label>
-                <input
-                  type="password"
-                  value={ghToken}
-                  onChange={(e) => setGhToken(e.target.value)}
-                  placeholder="ghp_... o github_pat_..."
-                  className="w-full px-4 py-3 rounded-xl border border-[#D6C5EC] bg-white text-sm focus:outline-none focus:border-[#8A65B3]"
-                />
-              </div>
-
-              {publishStatus && (
-                <div
-                  className={`p-3 rounded-xl text-xs font-semibold flex items-start gap-2 border ${
-                    publishStatus.type === 'ok'
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                      : 'bg-rose-50 text-rose-700 border-rose-200'
-                  }`}
-                >
-                  {publishStatus.type === 'ok' && (
-                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                  )}
-                  <span>{publishStatus.text}</span>
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
-                <button
-                  type="submit"
-                  disabled={publishing}
-                  className="btn-3d flex-1 py-3 px-4 rounded-xl bg-[#8A65B3] hover:bg-[#6B4791] disabled:opacity-60 text-white text-xs sm:text-sm font-bold"
-                >
-                  {publishing ? 'Publicando en GitHub...' : 'Publicar Ahora para Todos'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadJson}
-                  className="inline-flex items-center justify-center gap-1.5 py-3 px-4 rounded-xl bg-white border border-[#D6C5EC] text-[#241B30] hover:bg-[#EFE8F8] text-xs font-bold"
-                >
-                  <Download className="w-4 h-4 text-[#8A65B3]" />
-                  Descargar JSON
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

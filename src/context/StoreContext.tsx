@@ -6,6 +6,7 @@ import {
   INITIAL_ORDERS,
 } from '../data/adminSeeds';
 import { CATEGORIES, PRODUCTS } from '../data/products';
+import { supabase } from '../lib/supabase';
 import type {
   CategoryConfig,
   CustomerUser,
@@ -23,6 +24,7 @@ interface StoreContextValue {
   analytics: StoreAnalytics;
   categories: CategoryConfig[];
   occasions: OccasionConfig[];
+  isSupabaseReady: boolean;
   // Customer Auth
   currentCustomer: CustomerUser | null;
   registerCustomer: (data: Omit<CustomerUser, 'id'>) => { ok: boolean; error?: string };
@@ -52,27 +54,19 @@ interface StoreContextValue {
   trackVisit: () => void;
   trackProductClick: (productId: string) => void;
   trackAddToCart: (productId: string) => void;
-  // Global GitHub Pages Publish Sync
-  hasUnpublishedChanges: boolean;
-  isAutoPublishing: boolean;
-  lastPublishError: string | null;
-  publishToGitHub: (token: string) => Promise<{ ok: boolean; error?: string }>;
-  exportStoreJson: () => string;
 }
 
 const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 
 const KEYS = {
-  PRODUCTS: 'juntos_store_products_v1',
-  ORDERS: 'juntos_store_orders_v3',
-  ANALYTICS: 'juntos_store_analytics_v1',
-  CATEGORIES: 'juntos_store_categories_v1',
-  OCCASIONS: 'juntos_store_occasions_v1',
+  PRODUCTS: 'juntos_store_products_v2',
+  ORDERS: 'juntos_store_orders_v4',
+  ANALYTICS: 'juntos_store_analytics_v2',
+  CATEGORIES: 'juntos_store_categories_v2',
+  OCCASIONS: 'juntos_store_occasions_v2',
   SESSION_VISITED: 'juntos_session_visited_v1',
-  CUSTOMERS: 'juntos_customers_v2',
-  CURRENT_CUSTOMER: 'juntos_current_customer_v2',
-  DIRTY_FLAG: 'juntos_admin_dirty_v1',
-  GH_TOKEN: 'juntos_gh_publish_token_v1',
+  CUSTOMERS: 'juntos_customers_v3',
+  CURRENT_CUSTOMER: 'juntos_current_customer_v3',
 };
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -84,6 +78,92 @@ function readStorage<T>(key: string, fallback: T): T {
   }
 }
 
+/* Row mappers between Postgres snake_case and TypeScript camelCase */
+function mapDbProduct(row: Record<string, unknown>): Product {
+  return {
+    id: String(row.id),
+    slug: String(row.slug),
+    name: String(row.name),
+    subtitle: String(row.subtitle ?? ''),
+    category: String(row.category),
+    occasions: Array.isArray(row.occasions) ? (row.occasions as string[]) : [],
+    price: Number(row.price),
+    originalPrice: row.original_price != null ? Number(row.original_price) : undefined,
+    badge: row.badge != null ? String(row.badge) : undefined,
+    rating: Number(row.rating ?? 5),
+    reviewCount: Number(row.review_count ?? 0),
+    stock: Number(row.stock ?? 0),
+    isBestseller: Boolean(row.is_bestseller),
+    isCustomizable: Boolean(row.is_customizable),
+    isActive: row.is_active !== false,
+    images: Array.isArray(row.images) ? (row.images as string[]) : [],
+    description: String(row.description ?? ''),
+    includes: Array.isArray(row.includes) ? (row.includes as string[]) : [],
+  };
+}
+
+function toDbProduct(p: Product) {
+  return {
+    id: p.id,
+    slug: p.slug,
+    name: p.name,
+    subtitle: p.subtitle,
+    category: p.category,
+    occasions: p.occasions,
+    price: p.price,
+    original_price: p.originalPrice ?? null,
+    badge: p.badge ?? null,
+    rating: p.rating,
+    review_count: p.reviewCount,
+    stock: p.stock,
+    is_bestseller: !!p.isBestseller,
+    is_customizable: !!p.isCustomizable,
+    is_active: p.isActive !== false,
+    images: p.images,
+    description: p.description,
+    includes: p.includes,
+  };
+}
+
+function mapDbOrder(row: Record<string, unknown>): Order {
+  return {
+    id: String(row.id),
+    orderCode: String(row.order_code),
+    createdAt: String(row.created_at),
+    customerEmail: row.customer_email != null ? String(row.customer_email) : undefined,
+    senderName: String(row.sender_name),
+    senderPhone: String(row.sender_phone),
+    recipientPhone: String(row.recipient_phone),
+    district: String(row.district),
+    address: String(row.address),
+    deliveryFee: Number(row.delivery_fee ?? 0),
+    subtotal: Number(row.subtotal ?? 0),
+    total: Number(row.total ?? 0),
+    paymentMethod: String(row.payment_method),
+    status: (row.status as OrderStatus) || 'Pendiente',
+    items: Array.isArray(row.items) ? (row.items as Order['items']) : [],
+  };
+}
+
+function mapDbCategory(row: Record<string, unknown>): CategoryConfig {
+  return {
+    slug: String(row.slug),
+    label: String(row.label),
+    shortLabel: String(row.short_label),
+    image: String(row.image),
+    isActive: row.is_active !== false,
+  };
+}
+
+function mapDbOccasion(row: Record<string, unknown>): OccasionConfig {
+  return {
+    slug: String(row.slug),
+    label: String(row.label),
+    description: String(row.description ?? ''),
+    isActive: row.is_active !== false,
+  };
+}
+
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [products, setProducts] = useState<Product[]>(() =>
     readStorage(
@@ -91,241 +171,142 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       PRODUCTS.map((p) => ({ ...p, isActive: p.isActive ?? true }))
     )
   );
-
   const [orders, setOrders] = useState<Order[]>(() => readStorage(KEYS.ORDERS, INITIAL_ORDERS));
-
   const [analytics, setAnalytics] = useState<StoreAnalytics>(() =>
     readStorage(KEYS.ANALYTICS, INITIAL_ANALYTICS)
   );
-
   const [categories, setCategories] = useState<CategoryConfig[]>(() =>
     readStorage(
       KEYS.CATEGORIES,
       CATEGORIES.map((c) => ({ ...c, isActive: true }))
     )
   );
-
   const [occasions, setOccasions] = useState<OccasionConfig[]>(() =>
     readStorage(KEYS.OCCASIONS, INITIAL_OCCASIONS)
   );
-
   const [customers, setCustomers] = useState<CustomerUser[]>(() =>
     readStorage(KEYS.CUSTOMERS, [DEMO_CUSTOMER])
   );
-
   const [currentCustomer, setCurrentCustomer] = useState<CustomerUser | null>(() =>
     readStorage<CustomerUser | null>(KEYS.CURRENT_CUSTOMER, null)
   );
+  const [isSupabaseReady, setIsSupabaseReady] = useState(false);
 
-  const [hasUnpublishedChanges, setHasUnpublishedChanges] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(KEYS.DIRTY_FLAG) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [isAutoPublishing, setIsAutoPublishing] = useState(false);
-  const [lastPublishError, setLastPublishError] = useState<string | null>(null);
-
-  const pushSnapshotToGitHub = async (
-    token: string,
-    snapshot: { products: Product[]; categories: CategoryConfig[]; occasions: OccasionConfig[] }
-  ): Promise<{ ok: boolean; error?: string }> => {
-    const cleanToken = token.trim();
-    if (!cleanToken) {
-      return { ok: false, error: 'Ingresa tu Personal Access Token de GitHub.' };
-    }
-
-    const apiUrl =
-      'https://api.github.com/repos/jeydixonfotografia-pixel/Juntos/contents/public/store-data.json';
-
-    try {
-      const getRes = await fetch(apiUrl, {
-        headers: {
-          Authorization: `Bearer ${cleanToken}`,
-          Accept: 'application/vnd.github+json',
-        },
-      });
-
-      let sha: string | undefined;
-      if (getRes.ok) {
-        const meta = await getRes.json();
-        sha = meta.sha;
-      } else if (getRes.status !== 404) {
-        const errData = await getRes.json().catch(() => ({}));
-        return {
-          ok: false,
-          error: errData.message || `Error ${getRes.status} al conectar con GitHub.`,
-        };
-      }
-
-      const jsonStr = JSON.stringify(
-        {
-          updatedAt: new Date().toISOString(),
-          ...snapshot,
-        },
-        null,
-        2
-      );
-      const utf8Bytes = new TextEncoder().encode(jsonStr);
-      let binary = '';
-      for (let i = 0; i < utf8Bytes.length; i++) {
-        binary += String.fromCharCode(utf8Bytes[i]);
-      }
-      const contentBase64 = btoa(binary);
-
-      const putRes = await fetch(apiUrl, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${cleanToken}`,
-          Accept: 'application/vnd.github+json',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          message: 'Auto-publish catalog updates from Juntos Admin Dashboard',
-          content: contentBase64,
-          branch: 'main',
-          ...(sha ? { sha } : {}),
-        }),
-      });
-
-      if (!putRes.ok) {
-        const errData = await putRes.json().catch(() => ({}));
-        return {
-          ok: false,
-          error: errData.message || `No se pudo publicar (HTTP ${putRes.status}).`,
-        };
-      }
-
-      setHasUnpublishedChanges(false);
-      setLastPublishError(null);
-      try {
-        localStorage.removeItem(KEYS.DIRTY_FLAG);
-      } catch {
-        // Ignore
-      }
-      return { ok: true };
-    } catch {
-      return { ok: false, error: 'Error de red al conectar con GitHub.' };
-    }
-  };
-
-  const markDirtyAndAutoPublish = (
-    nextSnapshot: { products: Product[]; categories: CategoryConfig[]; occasions: OccasionConfig[] }
-  ) => {
-    setHasUnpublishedChanges(true);
-    try {
-      localStorage.setItem(KEYS.DIRTY_FLAG, '1');
-      const savedToken = localStorage.getItem(KEYS.GH_TOKEN);
-      if (savedToken && savedToken.trim()) {
-        setIsAutoPublishing(true);
-        setLastPublishError(null);
-        void pushSnapshotToGitHub(savedToken, nextSnapshot).then((res) => {
-          setIsAutoPublishing(false);
-          if (!res.ok) {
-            setLastPublishError(res.error || 'Error al auto-publicar');
-          }
-        });
-      }
-    } catch {
-      // Ignore
-    }
-  };
-
-  // Sync latest published catalog from public/store-data.json for all visitors
+  // Sync initial data from Supabase + subscribe to Realtime changes
   useEffect(() => {
-    const isDirty = (() => {
-      try {
-        return localStorage.getItem(KEYS.DIRTY_FLAG) === '1';
-      } catch {
-        return false;
-      }
-    })();
-    if (isDirty) return;
+    let active = true;
 
-    fetch(`${import.meta.env.BASE_URL}store-data.json?v=${Date.now()}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!data) return;
-        if (Array.isArray(data.products) && data.products.length > 0) {
-          setProducts(data.products);
+    async function loadFromSupabase() {
+      try {
+        const [pRes, cRes, oRes, ordRes, custRes, anaRes] = await Promise.all([
+          supabase.from('juntos_products').select('*').order('created_at', { ascending: false }),
+          supabase.from('juntos_categories').select('*'),
+          supabase.from('juntos_occasions').select('*'),
+          supabase.from('juntos_orders').select('*').order('created_at', { ascending: false }),
+          supabase.from('juntos_customers').select('*'),
+          supabase.from('juntos_analytics').select('*').eq('id', 'global').maybeSingle(),
+        ]);
+
+        if (!active) return;
+
+        if (!pRes.error && pRes.data && pRes.data.length > 0) {
+          setProducts(pRes.data.map(mapDbProduct));
         }
-        if (Array.isArray(data.categories) && data.categories.length > 0) {
-          setCategories(data.categories);
+        if (!cRes.error && cRes.data && cRes.data.length > 0) {
+          setCategories(cRes.data.map(mapDbCategory));
         }
-        if (Array.isArray(data.occasions) && data.occasions.length > 0) {
-          setOccasions(data.occasions);
+        if (!oRes.error && oRes.data && oRes.data.length > 0) {
+          setOccasions(oRes.data.map(mapDbOccasion));
         }
-      })
-      .catch(() => {
-        // Fallback to local/seed data offline
-      });
+        if (!ordRes.error && ordRes.data) {
+          setOrders(ordRes.data.map(mapDbOrder));
+        }
+        if (!custRes.error && custRes.data && custRes.data.length > 0) {
+          setCustomers(custRes.data as CustomerUser[]);
+        }
+        if (!anaRes.error && anaRes.data?.data) {
+          setAnalytics(anaRes.data.data as StoreAnalytics);
+        }
+
+        if (!pRes.error) {
+          setIsSupabaseReady(true);
+        }
+      } catch {
+        // Keep local fallback
+      }
+    }
+
+    void loadFromSupabase();
+
+    // Realtime subscription for instant multi-device updates
+    const channel = supabase
+      .channel('juntos-realtime-sync')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'juntos_products' },
+        () => {
+          void supabase
+            .from('juntos_products')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .then(({ data }) => {
+              if (data && active) setProducts(data.map(mapDbProduct));
+            });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'juntos_orders' },
+        () => {
+          void supabase
+            .from('juntos_orders')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .then(({ data }) => {
+              if (data && active) setOrders(data.map(mapDbOrder));
+            });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'juntos_categories' },
+        () => {
+          void supabase
+            .from('juntos_categories')
+            .select('*')
+            .then(({ data }) => {
+              if (data && active) setCategories(data.map(mapDbCategory));
+            });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'juntos_occasions' },
+        () => {
+          void supabase
+            .from('juntos_occasions')
+            .select('*')
+            .then(({ data }) => {
+              if (data && active) setOccasions(data.map(mapDbOccasion));
+            });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
   }, []);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(KEYS.CUSTOMERS, JSON.stringify(customers));
-    } catch {
-      // Ignore
-    }
-  }, [customers]);
-
-  useEffect(() => {
-    try {
-      if (currentCustomer) {
-        localStorage.setItem(KEYS.CURRENT_CUSTOMER, JSON.stringify(currentCustomer));
-      } else {
-        localStorage.removeItem(KEYS.CURRENT_CUSTOMER);
-      }
-    } catch {
-      // Ignore
-    }
-  }, [currentCustomer]);
-
+  // LocalStorage cache sync
   useEffect(() => {
     try {
       localStorage.setItem(KEYS.PRODUCTS, JSON.stringify(products));
     } catch {
-      // Ignore quota errors
+      // Ignore
     }
   }, [products]);
-
-  // Real-time sync across open tabs in the same browser
-  useEffect(() => {
-    const handleStorage = (e: StorageEvent) => {
-      if (e.key === KEYS.PRODUCTS && e.newValue) {
-        try {
-          setProducts(JSON.parse(e.newValue) as Product[]);
-        } catch {
-          // Ignore
-        }
-      }
-      if (e.key === KEYS.ORDERS && e.newValue) {
-        try {
-          setOrders(JSON.parse(e.newValue) as Order[]);
-        } catch {
-          // Ignore
-        }
-      }
-      if (e.key === KEYS.CATEGORIES && e.newValue) {
-        try {
-          setCategories(JSON.parse(e.newValue) as CategoryConfig[]);
-        } catch {
-          // Ignore
-        }
-      }
-      if (e.key === KEYS.OCCASIONS && e.newValue) {
-        try {
-          setOccasions(JSON.parse(e.newValue) as OccasionConfig[]);
-        } catch {
-          // Ignore
-        }
-      }
-    };
-
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
-  }, []);
 
   useEffect(() => {
     try {
@@ -359,8 +340,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [occasions]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(KEYS.CUSTOMERS, JSON.stringify(customers));
+    } catch {
+      // Ignore
+    }
+  }, [customers]);
+
+  useEffect(() => {
+    try {
+      if (currentCustomer) {
+        localStorage.setItem(KEYS.CURRENT_CUSTOMER, JSON.stringify(currentCustomer));
+      } else {
+        localStorage.removeItem(KEYS.CURRENT_CUSTOMER);
+      }
+    } catch {
+      // Ignore
+    }
+  }, [currentCustomer]);
+
   const activeProducts = products.filter((p) => p.isActive !== false);
 
+  // Customer Auth
   const registerCustomer = (data: Omit<CustomerUser, 'id'>) => {
     const emailNorm = data.email.trim().toLowerCase();
     if (customers.some((c) => c.email.toLowerCase() === emailNorm)) {
@@ -375,6 +377,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     setCustomers((prev) => [...prev, created]);
     setCurrentCustomer(created);
+    void supabase.from('juntos_customers').insert([created]);
     return { ok: true };
   };
 
@@ -417,6 +420,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     setCurrentCustomer(updated);
     setCustomers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    void supabase
+      .from('juntos_customers')
+      .update({ name: updated.name, phone: updated.phone })
+      .eq('id', updated.id);
   };
 
   const changeCustomerPassword = (currentPassword: string, newPassword: string) => {
@@ -430,9 +437,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const updated: CustomerUser = { ...currentCustomer, password: newPassword };
     setCurrentCustomer(updated);
     setCustomers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    void supabase
+      .from('juntos_customers')
+      .update({ password: newPassword })
+      .eq('id', updated.id);
     return { ok: true };
   };
 
+  // Product CRUD (instant Supabase sync)
   const addProduct = (payload: Omit<Product, 'id' | 'rating' | 'reviewCount'>) => {
     const newProduct: Product = {
       ...payload,
@@ -441,15 +453,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       reviewCount: 0,
       isActive: payload.isActive ?? true,
     };
-    const next = [newProduct, ...products];
-    setProducts(next);
-    markDirtyAndAutoPublish({ products: next, categories, occasions });
+    setProducts((prev) => [newProduct, ...prev]);
+    void supabase.from('juntos_products').insert([toDbProduct(newProduct)]);
   };
 
   const updateProduct = (id: string, updates: Partial<Product>) => {
-    const next = products.map((p) => (p.id === id ? { ...p, ...updates } : p));
-    setProducts(next);
-    markDirtyAndAutoPublish({ products: next, categories, occasions });
+    setProducts((prev) => {
+      const next = prev.map((p) => (p.id === id ? { ...p, ...updates } : p));
+      const updated = next.find((p) => p.id === id);
+      if (updated) {
+        void supabase.from('juntos_products').update(toDbProduct(updated)).eq('id', id);
+      }
+      return next;
+    });
   };
 
   const duplicateProduct = (id: string) => {
@@ -462,23 +478,30 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       name: `${found.name} (Copia)`,
       reviewCount: 0,
     };
-    const next = [copy, ...products];
-    setProducts(next);
-    markDirtyAndAutoPublish({ products: next, categories, occasions });
+    setProducts((prev) => [copy, ...prev]);
+    void supabase.from('juntos_products').insert([toDbProduct(copy)]);
   };
 
   const toggleProductActive = (id: string) => {
-    const next = products.map((p) => (p.id === id ? { ...p, isActive: p.isActive === false } : p));
-    setProducts(next);
-    markDirtyAndAutoPublish({ products: next, categories, occasions });
+    setProducts((prev) => {
+      const next = prev.map((p) => (p.id === id ? { ...p, isActive: p.isActive === false } : p));
+      const updated = next.find((p) => p.id === id);
+      if (updated) {
+        void supabase
+          .from('juntos_products')
+          .update({ is_active: updated.isActive !== false })
+          .eq('id', id);
+      }
+      return next;
+    });
   };
 
   const deleteProduct = (id: string) => {
-    const next = products.filter((p) => p.id !== id);
-    setProducts(next);
-    markDirtyAndAutoPublish({ products: next, categories, occasions });
+    setProducts((prev) => prev.filter((p) => p.id !== id));
+    void supabase.from('juntos_products').delete().eq('id', id);
   };
 
+  // Order management
   const createOrder = (payload: Omit<Order, 'id' | 'orderCode' | 'createdAt' | 'status'>) => {
     const orderCode = `JNT-${Math.floor(4900 + Math.random() * 5000)}`;
     const newOrder: Order = {
@@ -490,7 +513,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     setOrders((prev) => [newOrder, ...prev]);
 
-    // Update weekly chart's current week bucket
+    void supabase.from('juntos_orders').insert([
+      {
+        id: newOrder.id,
+        order_code: newOrder.orderCode,
+        created_at: newOrder.createdAt,
+        customer_email: newOrder.customerEmail ?? null,
+        sender_name: newOrder.senderName,
+        sender_phone: newOrder.senderPhone,
+        recipient_phone: newOrder.recipientPhone,
+        district: newOrder.district,
+        address: newOrder.address,
+        delivery_fee: newOrder.deliveryFee,
+        subtotal: newOrder.subtotal,
+        total: newOrder.total,
+        payment_method: newOrder.paymentMethod,
+        status: newOrder.status,
+        items: newOrder.items,
+      },
+    ]);
+
     setAnalytics((prev) => {
       const updatedWeeks = [...prev.weeklyComparison];
       const lastIdx = updatedWeeks.length - 1;
@@ -499,7 +541,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         currentMonth: updatedWeeks[lastIdx].currentMonth + payload.total,
         ordersCurrent: updatedWeeks[lastIdx].ordersCurrent + 1,
       };
-      return { ...prev, weeklyComparison: updatedWeeks };
+      const nextAnalytics = { ...prev, weeklyComparison: updatedWeeks };
+      void supabase.from('juntos_analytics').upsert([{ id: 'global', data: nextAnalytics }]);
+      return nextAnalytics;
     });
 
     return orderCode;
@@ -507,57 +551,75 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateOrderStatus = (orderId: string, status: OrderStatus) => {
     setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
+    void supabase.from('juntos_orders').update({ status }).eq('id', orderId);
   };
 
+  // Categories & Occasions
   const addCategory = (cat: Omit<CategoryConfig, 'isActive'>) => {
-    const next = [...categories, { ...cat, isActive: true }];
-    setCategories(next);
-    markDirtyAndAutoPublish({ products, categories: next, occasions });
+    const newCat: CategoryConfig = { ...cat, isActive: true };
+    setCategories((prev) => [...prev, newCat]);
+    void supabase.from('juntos_categories').insert([
+      {
+        slug: newCat.slug,
+        label: newCat.label,
+        short_label: newCat.shortLabel,
+        image: newCat.image,
+        is_active: true,
+      },
+    ]);
   };
 
   const toggleCategoryActive = (slug: string) => {
-    const next = categories.map((c) => (c.slug === slug ? { ...c, isActive: !c.isActive } : c));
-    setCategories(next);
-    markDirtyAndAutoPublish({ products, categories: next, occasions });
+    setCategories((prev) => {
+      const next = prev.map((c) => (c.slug === slug ? { ...c, isActive: !c.isActive } : c));
+      const updated = next.find((c) => c.slug === slug);
+      if (updated) {
+        void supabase
+          .from('juntos_categories')
+          .update({ is_active: updated.isActive })
+          .eq('slug', slug);
+      }
+      return next;
+    });
   };
 
   const addOccasion = (occ: Omit<OccasionConfig, 'isActive'>) => {
-    const next = [...occasions, { ...occ, isActive: true }];
-    setOccasions(next);
-    markDirtyAndAutoPublish({ products, categories, occasions: next });
+    const newOcc: OccasionConfig = { ...occ, isActive: true };
+    setOccasions((prev) => [...prev, newOcc]);
+    void supabase.from('juntos_occasions').insert([
+      {
+        slug: newOcc.slug,
+        label: newOcc.label,
+        description: newOcc.description,
+        is_active: true,
+      },
+    ]);
   };
 
   const toggleOccasionActive = (slug: string) => {
-    const next = occasions.map((o) => (o.slug === slug ? { ...o, isActive: !o.isActive } : o));
-    setOccasions(next);
-    markDirtyAndAutoPublish({ products, categories, occasions: next });
+    setOccasions((prev) => {
+      const next = prev.map((o) => (o.slug === slug ? { ...o, isActive: !o.isActive } : o));
+      const updated = next.find((o) => o.slug === slug);
+      if (updated) {
+        void supabase
+          .from('juntos_occasions')
+          .update({ is_active: updated.isActive })
+          .eq('slug', slug);
+      }
+      return next;
+    });
   };
 
-  const exportStoreJson = () => {
-    return JSON.stringify(
-      {
-        updatedAt: new Date().toISOString(),
-        products,
-        categories,
-        occasions,
-      },
-      null,
-      2
-    );
-  };
-
-  const publishToGitHub = async (token: string): Promise<{ ok: boolean; error?: string }> => {
-    return pushSnapshotToGitHub(token, { products, categories, occasions });
-  };
-
+  // Analytics
   const trackVisit = () => {
     try {
       if (sessionStorage.getItem(KEYS.SESSION_VISITED)) return;
       sessionStorage.setItem(KEYS.SESSION_VISITED, '1');
-      setAnalytics((prev) => ({
-        ...prev,
-        currentMonthVisits: prev.currentMonthVisits + 1,
-      }));
+      setAnalytics((prev) => {
+        const next = { ...prev, currentMonthVisits: prev.currentMonthVisits + 1 };
+        void supabase.from('juntos_analytics').upsert([{ id: 'global', data: next }]);
+        return next;
+      });
     } catch {
       // Ignore
     }
@@ -566,26 +628,30 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const trackProductClick = (productId: string) => {
     setAnalytics((prev) => {
       const curr = prev.productStats[productId] || { clicks: 0, addToCarts: 0 };
-      return {
+      const next = {
         ...prev,
         productStats: {
           ...prev.productStats,
           [productId]: { ...curr, clicks: curr.clicks + 1 },
         },
       };
+      void supabase.from('juntos_analytics').upsert([{ id: 'global', data: next }]);
+      return next;
     });
   };
 
   const trackAddToCart = (productId: string) => {
     setAnalytics((prev) => {
       const curr = prev.productStats[productId] || { clicks: 0, addToCarts: 0 };
-      return {
+      const next = {
         ...prev,
         productStats: {
           ...prev.productStats,
           [productId]: { ...curr, addToCarts: curr.addToCarts + 1 },
         },
       };
+      void supabase.from('juntos_analytics').upsert([{ id: 'global', data: next }]);
+      return next;
     });
   };
 
@@ -598,6 +664,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         analytics,
         categories,
         occasions,
+        isSupabaseReady,
         currentCustomer,
         registerCustomer,
         loginCustomer,
@@ -619,11 +686,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         trackVisit,
         trackProductClick,
         trackAddToCart,
-        hasUnpublishedChanges,
-        isAutoPublishing,
-        lastPublishError,
-        publishToGitHub,
-        exportStoreJson,
       }}
     >
       {children}
